@@ -1,0 +1,425 @@
+package slate
+
+import clay "../vendor/clay"
+import "core:c"
+import "core:fmt"
+import "core:math"
+import "core:os"
+import "core:strings"
+import sdl "vendor:sdl3"
+import img "vendor:sdl3/image"
+
+SYSTEM_ICON_SVGS :: [System_Action]string {
+	.Reboot    = #load("../vendor/lucide/rotate-cw.svg"),
+	.Power_Off = #load("../vendor/lucide/power.svg"),
+}
+
+Clip_Stack :: struct {
+	rects: [16]sdl.Rect,
+	depth: int,
+}
+
+clip_push :: proc(cs: ^Clip_Stack, renderer: ^sdl.Renderer, rect: sdl.Rect) {
+	clipped := rect
+	if cs.depth > 0 {
+		parent := cs.rects[cs.depth - 1]
+		x0 := max(parent.x, rect.x)
+		y0 := max(parent.y, rect.y)
+		x1 := min(parent.x + parent.w, rect.x + rect.w)
+		y1 := min(parent.y + parent.h, rect.y + rect.h)
+		clipped = sdl.Rect {
+			x = x0,
+			y = y0,
+			w = max(x1 - x0, 0),
+			h = max(y1 - y0, 0),
+		}
+	}
+	if cs.depth < len(cs.rects) {
+		cs.rects[cs.depth] = clipped
+		cs.depth += 1
+	}
+	sdl.SetRenderClipRect(renderer, &clipped)
+}
+
+clip_pop :: proc(cs: ^Clip_Stack, renderer: ^sdl.Renderer) {
+	if cs.depth > 0 {
+		cs.depth -= 1
+	}
+	if cs.depth > 0 {
+		parent := cs.rects[cs.depth - 1]
+		sdl.SetRenderClipRect(renderer, &parent)
+	} else {
+		sdl.SetRenderClipRect(renderer, nil)
+	}
+}
+
+upload_surface :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) -> ^sdl.Texture {
+	if surface == nil {
+		return nil
+	}
+	tex := sdl.CreateTextureFromSurface(renderer, surface)
+	if tex == nil {
+		return nil
+	}
+	sdl.SetTextureBlendMode(tex, sdl.BLENDMODE_BLEND)
+	sdl.SetTextureScaleMode(tex, .LINEAR)
+	return tex
+}
+
+load_svg_texture :: proc(
+	renderer: ^sdl.Renderer,
+	svg_src: string,
+	px_size: c.int,
+) -> ^sdl.Texture {
+	svg, _ := strings.replace_all(svg_src, "currentColor", "#ffffff", context.temp_allocator)
+	stream := sdl.IOFromConstMem(raw_data(svg), uint(len(svg)))
+	if stream == nil {
+		return nil
+	}
+	defer _ = sdl.CloseIO(stream)
+	surface := img.LoadSizedSVG_IO(stream, px_size, px_size)
+	if surface == nil {
+		return nil
+	}
+	defer sdl.DestroySurface(surface)
+	return upload_surface(renderer, surface)
+}
+
+load_system_icons :: proc(
+	renderer: ^sdl.Renderer,
+	icons: ^[System_Action]^sdl.Texture,
+	px_size: c.int,
+) {
+	svgs := SYSTEM_ICON_SVGS
+	for kind in System_Action {
+		if icons[kind] != nil {
+			sdl.DestroyTexture(icons[kind])
+			icons[kind] = nil
+		}
+		icons[kind] = load_svg_texture(renderer, svgs[kind], px_size)
+	}
+}
+
+destroy_system_icons :: proc(icons: ^[System_Action]^sdl.Texture) {
+	for kind in System_Action {
+		if icons[kind] != nil {
+			sdl.DestroyTexture(icons[kind])
+			icons[kind] = nil
+		}
+	}
+}
+
+load_icon_file :: proc(renderer: ^sdl.Renderer, path: string, svg_size: c.int) -> ^sdl.Texture {
+	cpath := strings.clone_to_cstring(path, context.temp_allocator)
+	if strings.has_suffix(path, ".svg") {
+		stream := sdl.IOFromFile(cpath, "rb")
+		if stream == nil {
+			return nil
+		}
+		defer _ = sdl.CloseIO(stream)
+		surface := img.LoadSizedSVG_IO(stream, svg_size, svg_size)
+		if surface == nil {
+			return nil
+		}
+		defer sdl.DestroySurface(surface)
+		return upload_surface(renderer, surface)
+	}
+	surface := img.Load(cpath)
+	if surface == nil {
+		return nil
+	}
+	defer sdl.DestroySurface(surface)
+	return upload_surface(renderer, surface)
+}
+
+load_app_icon :: proc(renderer: ^sdl.Renderer, app_cmd: string, svg_size: c.int) -> ^sdl.Texture {
+	home := os.get_env("HOME", context.temp_allocator)
+	candidates := [?]string {
+		fmt.tprintf("%s/.local/share/icons/hicolor/scalable/apps/%s.svg", home, app_cmd),
+		fmt.tprintf("%s/.local/share/icons/hicolor/256x256/apps/%s.png", home, app_cmd),
+		fmt.tprintf("%s/.local/share/icons/hicolor/128x128/apps/%s.png", home, app_cmd),
+		fmt.tprintf("/usr/share/icons/hicolor/scalable/apps/%s.svg", app_cmd),
+		fmt.tprintf("/usr/share/icons/hicolor/256x256/apps/%s.png", app_cmd),
+		fmt.tprintf("/usr/share/icons/hicolor/128x128/apps/%s.png", app_cmd),
+		fmt.tprintf("/usr/share/pixmaps/%s.svg", app_cmd),
+		fmt.tprintf("/usr/share/pixmaps/%s.png", app_cmd),
+	}
+	for path in candidates {
+		if tex := load_icon_file(renderer, path, svg_size); tex != nil {
+			return tex
+		}
+	}
+	return nil
+}
+
+clay_color_to_fcolor :: proc(col: clay.Color) -> sdl.FColor {
+	return {col[0] / 255.0, col[1] / 255.0, col[2] / 255.0, col[3] / 255.0}
+}
+
+// Antialiased rounded rectangle (and rounded image) using a 1-pixel alpha fringe.
+draw_rounded_rect :: proc(
+	renderer: ^sdl.Renderer,
+	x, y, w, h: f32,
+	radius: f32,
+	col: clay.Color,
+	texture: ^sdl.Texture = nil,
+) {
+	if w <= 0 || h <= 0 || col[3] <= 0 {
+		return
+	}
+	r := clamp(radius, 0.0, min(w, h) * 0.5)
+	if r < 1.0 && texture == nil {
+		sdl.SetRenderDrawColor(renderer, u8(col[0]), u8(col[1]), u8(col[2]), u8(col[3]))
+		rect := sdl.FRect{x, y, w, h}
+		sdl.RenderFillRect(renderer, &rect)
+		return
+	}
+
+	SEGMENTS :: 12
+	POINTS :: 4 * (SEGMENTS + 1)
+	verts: [POINTS * 2 + 1]sdl.Vertex
+	indices: [POINTS * 9]c.int
+
+	tint := clay_color_to_fcolor(col)
+	clear := tint
+	clear.a = 0
+
+	verts[0] = sdl.Vertex {
+		position  = {x + w * 0.5, y + h * 0.5},
+		color     = tint,
+		tex_coord = {0.5, 0.5},
+	}
+
+	corners := [4][2]f32 {
+		{x + r, y + r}, // top-left
+		{x + w - r, y + r}, // top-right
+		{x + w - r, y + h - r}, // bottom-right
+		{x + r, y + h - r}, // bottom-left
+	}
+
+	for corner in 0 ..< 4 {
+		cx := corners[corner][0]
+		cy := corners[corner][1]
+		for step in 0 ..= SEGMENTS {
+			angle := (f32(corner + 2) + f32(step) / SEGMENTS) * (math.PI * 0.5)
+			dx, dy := math.cos(angle), math.sin(angle)
+			idx := corner * (SEGMENTS + 1) + step
+
+			for edge in 0 ..< 2 {
+				er := max(0.0, r + (edge == 0 ? -0.5 : 0.5))
+				px, py := cx + dx * er, cy + dy * er
+				verts[1 + idx + edge * POINTS] = sdl.Vertex {
+					position  = {px, py},
+					color     = edge == 0 ? tint : clear,
+					tex_coord = {clamp((px - x) / w, 0.0, 1.0), clamp((py - y) / h, 0.0, 1.0)},
+				}
+			}
+
+			a := c.int(idx + 1)
+			b := c.int((idx + 1) % POINTS + 1)
+			oa, ob := a + POINTS, b + POINTS
+			tri := [9]c.int{0, a, b, a, oa, ob, a, ob, b}
+			copy(indices[idx * 9:][:9], tri[:])
+		}
+	}
+
+	sdl.RenderGeometry(
+		renderer,
+		texture,
+		raw_data(verts[:]),
+		c.int(len(verts)),
+		raw_data(indices[:]),
+		c.int(len(indices)),
+	)
+}
+
+// Antialiased rounded border with a 1-pixel alpha fringe on both outer and inner edges.
+draw_rounded_border :: proc(
+	renderer: ^sdl.Renderer,
+	x, y, w, h: f32,
+	radius: f32,
+	thickness: f32,
+	col: clay.Color,
+) {
+	if w <= 0 || h <= 0 || thickness <= 0 || col[3] <= 0 {
+		return
+	}
+	r_out := clamp(radius, 0.0, min(w, h) * 0.5)
+	t := min(thickness, min(w, h) * 0.5)
+	r_in := max(r_out - t, 0.0)
+
+	SEGMENTS :: 12
+	POINTS :: 4 * (SEGMENTS + 1)
+	verts: [POINTS * 4]sdl.Vertex
+	indices: [POINTS * 18]c.int
+
+	tint := clay_color_to_fcolor(col)
+	if t < 1.0 {
+		tint.a *= t
+	}
+	clear := tint
+	clear.a = 0
+
+	out_corners := [4][2]f32 {
+		{x + r_out, y + r_out},
+		{x + w - r_out, y + r_out},
+		{x + w - r_out, y + h - r_out},
+		{x + r_out, y + h - r_out},
+	}
+	in_corners := [4][2]f32 {
+		{x + t + r_in, y + t + r_in},
+		{x + w - t - r_in, y + t + r_in},
+		{x + w - t - r_in, y + h - t - r_in},
+		{x + t + r_in, y + h - t - r_in},
+	}
+
+	r0 := r_out + 0.5
+	r1 := max(0.0, r_out - 0.5)
+	r3 := max(0.0, r_in - 0.5)
+	r2 := r_in + 0.5
+
+	for corner in 0 ..< 4 {
+		ocx, ocy := out_corners[corner][0], out_corners[corner][1]
+		icx, icy := in_corners[corner][0], in_corners[corner][1]
+		for step in 0 ..= SEGMENTS {
+			angle := (f32(corner + 2) + f32(step) / SEGMENTS) * (math.PI * 0.5)
+			dx, dy := math.cos(angle), math.sin(angle)
+			idx := corner * (SEGMENTS + 1) + step
+
+			verts[idx * 4 + 0] = sdl.Vertex {
+				position = {ocx + dx * r0, ocy + dy * r0},
+				color    = clear,
+			}
+			verts[idx * 4 + 1] = sdl.Vertex {
+				position = {ocx + dx * r1, ocy + dy * r1},
+				color    = tint,
+			}
+			verts[idx * 4 + 2] = sdl.Vertex {
+				position = {icx + dx * r2, icy + dy * r2},
+				color    = tint,
+			}
+			verts[idx * 4 + 3] = sdl.Vertex {
+				position = {icx + dx * r3, icy + dy * r3},
+				color    = clear,
+			}
+
+			next := (idx + 1) % POINTS
+			base := idx * 18
+			for strip in 0 ..< 3 {
+				a0 := c.int(idx * 4 + strip)
+				b0 := c.int(idx * 4 + strip + 1)
+				a1 := c.int(next * 4 + strip)
+				b1 := c.int(next * 4 + strip + 1)
+				quad := [6]c.int{a0, a1, b0, b0, a1, b1}
+				copy(indices[base + strip * 6:][:6], quad[:])
+			}
+		}
+	}
+
+	sdl.RenderGeometry(
+		renderer,
+		nil,
+		raw_data(verts[:]),
+		c.int(len(verts)),
+		raw_data(indices[:]),
+		c.int(len(indices)),
+	)
+}
+
+render_clay_commands :: proc(
+	renderer: ^sdl.Renderer,
+	tr: ^Text_Renderer,
+	commands: ^clay.ClayArray(clay.RenderCommand),
+	scale: f32,
+) {
+	sdl.SetRenderDrawBlendMode(renderer, sdl.BLENDMODE_BLEND)
+	clips: Clip_Stack
+
+	for i in 0 ..< commands.length {
+		cmd := clay.RenderCommandArray_Get(commands, i)
+		bb := cmd.boundingBox
+		x := bb.x * scale
+		y := bb.y * scale
+		w := bb.width * scale
+		h := bb.height * scale
+
+		#partial switch cmd.commandType {
+		case .Rectangle:
+			cfg := cmd.renderData.rectangle
+			r := cfg.cornerRadius.topLeft * scale
+			draw_rounded_rect(renderer, x, y, w, h, r, cfg.backgroundColor)
+
+		case .Border:
+			cfg := cmd.renderData.border
+			r := cfg.cornerRadius.topLeft * scale
+			thickness := f32(max(cfg.width.top, cfg.width.left)) * scale
+			draw_rounded_border(renderer, x, y, w, h, r, thickness, cfg.color)
+
+		case .Text:
+			cfg := cmd.renderData.text
+			if cfg.stringContents.length <= 0 {
+				continue
+			}
+			str := string(cfg.stringContents.chars[:cfg.stringContents.length])
+			px_h := i32(math.round(f32(cfg.fontSize) * scale))
+			cached, ok := text_get_or_create(tr, str, px_h)
+			if !ok {
+				continue
+			}
+			sdl.SetTextureColorMod(
+				cached.texture,
+				u8(cfg.textColor[0]),
+				u8(cfg.textColor[1]),
+				u8(cfg.textColor[2]),
+			)
+			sdl.SetTextureAlphaMod(cached.texture, u8(cfg.textColor[3]))
+			dst := sdl.FRect {
+				x = math.round(x),
+				y = math.round(y),
+				w = f32(cached.width),
+				h = f32(cached.height),
+			}
+			sdl.RenderTexture(renderer, cached.texture, nil, &dst)
+
+		case .Image:
+			cfg := cmd.renderData.image
+			tex := (^sdl.Texture)(cfg.imageData)
+			if tex == nil {
+				continue
+			}
+			tint := clay.Color{255, 255, 255, 255}
+			if cmd.userData != nil {
+				tint = (^clay.Color)(cmd.userData)^
+			}
+			r := cfg.cornerRadius.topLeft * scale
+			if r >= 1.0 {
+				draw_rounded_rect(renderer, x, y, w, h, r, tint, tex)
+			} else {
+				sdl.SetTextureColorMod(tex, u8(tint[0]), u8(tint[1]), u8(tint[2]))
+				sdl.SetTextureAlphaMod(tex, u8(tint[3]))
+				rw, rh := math.round(w), math.round(h)
+				dst := sdl.FRect {
+					x = x + (w - rw) * 0.5,
+					y = y + (h - rh) * 0.5,
+					w = rw,
+					h = rh,
+				}
+				sdl.RenderTexture(renderer, tex, nil, &dst)
+			}
+
+		case .ScissorStart:
+			x0 := c.int(math.floor(x))
+			y0 := c.int(math.floor(y))
+			x1 := c.int(math.ceil(x + w))
+			y1 := c.int(math.ceil(y + h))
+			clip_push(
+				&clips,
+				renderer,
+				sdl.Rect{x = x0, y = y0, w = max(x1 - x0, 0), h = max(y1 - y0, 0)},
+			)
+
+		case .ScissorEnd:
+			clip_pop(&clips, renderer)
+		}
+	}
+}

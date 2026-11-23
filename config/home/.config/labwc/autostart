@@ -1,3 +1,2 @@
 #!/bin/sh
-# start slate launcher when installed
-# slate &
+slate &

@@ -1,0 +1,296 @@
+package slate
+
+import clay "../vendor/clay"
+import "core:c"
+import "core:fmt"
+import "core:math"
+import "core:os"
+import "core:sys/posix"
+import sdl "vendor:sdl3"
+
+CURSOR_IDLE_MS :: 2500
+
+clay_error_handler :: proc "c" (err: clay.ErrorData) {
+	context = {}
+	if err.errorText.length > 0 {
+		fmt.eprintln(
+			"clay error:",
+			err.errorType,
+			string(err.errorText.chars[:err.errorText.length]),
+		)
+	}
+}
+
+execute_action :: proc(st: ^UI_State, action: UI_Action, child_pid: ^posix.pid_t, now_ms: u64) {
+	switch action {
+	case .None:
+	case .Launch_App:
+		app := APPS[st.app_index]
+		pid, ok := spawn_command({app.cmd})
+		if !ok {
+			msg_buf: [64]u8
+			msg := fmt.bprintf(msg_buf[:], "%s not installed", app.cmd)
+			ui_set_toast(st, msg, now_ms)
+		} else {
+			child_pid^ = pid
+		}
+	case .Reboot:
+		_, ok := spawn_command({"systemctl", "reboot"})
+		if !ok {
+			ui_set_toast(st, "reboot failed", now_ms)
+		}
+	case .Power_Off:
+		_, ok := spawn_command({"systemctl", "poweroff"})
+		if !ok {
+			ui_set_toast(st, "power off failed", now_ms)
+		}
+	}
+}
+
+main :: proc() {
+	windowed := false
+	for arg in os.args[1:] {
+		if arg == "--windowed" {
+			windowed = true
+		}
+	}
+
+	if !sdl.Init({.VIDEO}) {
+		fmt.eprintln("slate: SDL_Init failed:", sdl.GetError())
+		os.exit(1)
+	}
+	defer sdl.Quit()
+
+	flags: sdl.WindowFlags = {.HIGH_PIXEL_DENSITY}
+	if windowed {
+		flags += {.RESIZABLE}
+	} else {
+		flags += {.FULLSCREEN}
+	}
+
+	window := sdl.CreateWindow("slate", 1280, 720, flags)
+	if window == nil {
+		fmt.eprintln("slate: CreateWindow failed:", sdl.GetError())
+		os.exit(1)
+	}
+	defer sdl.DestroyWindow(window)
+
+	renderer := sdl.CreateRenderer(window, nil)
+	if renderer == nil {
+		fmt.eprintln("slate: CreateRenderer failed:", sdl.GetError())
+		os.exit(1)
+	}
+	defer sdl.DestroyRenderer(renderer)
+	sdl.SetRenderVSync(renderer, 1)
+
+	scale := sdl.GetWindowPixelDensity(window)
+	if scale <= 0 {
+		scale = 1.0
+	}
+
+	tr: Text_Renderer
+	if !text_init(&tr, renderer, scale) {
+		fmt.eprintln("slate: failed to load Geist.ttf")
+		os.exit(1)
+	}
+	defer text_destroy(&tr)
+
+	app_icons: [len(APPS)]^sdl.Texture
+	for app, i in APPS {
+		app_icons[i] = load_app_icon(renderer, app.cmd, 256)
+	}
+	defer for tex in app_icons {
+		if tex != nil {
+			sdl.DestroyTexture(tex)
+		}
+	}
+
+	sys_icons: [System_Action]^sdl.Texture
+	sys_icon_px: c.int = 0
+	defer destroy_system_icons(&sys_icons)
+
+	min_mem := clay.MinMemorySize()
+	clay_mem := make([]u8, min_mem)
+	defer delete(clay_mem)
+	arena := clay.CreateArenaWithCapacityAndMemory(c.size_t(len(clay_mem)), raw_data(clay_mem))
+	clay.Initialize(arena, {1280, 720}, {handler = clay_error_handler})
+	clay.SetMeasureTextFunction(clay_measure_text, &tr)
+
+	// Start with cursor hidden for TV usage; show only when mouse moves.
+	_ = sdl.HideCursor()
+	cursor_visible := false
+	cursor_last_move: u64 = 0
+
+	st: UI_State
+	clk := clock_now()
+	child_pid: posix.pid_t = 0
+	running := true
+	needs_redraw := true
+	last_ticks := sdl.GetTicks()
+
+	for running {
+		now_ms := sdl.GetTicks()
+
+		// Hide cursor after idle timeout
+		if cursor_visible && now_ms - cursor_last_move >= CURSOR_IDLE_MS {
+			_ = sdl.HideCursor()
+			cursor_visible = false
+		}
+
+		// Update clock when minute changes
+		next_clk := clock_now()
+		if next_clk.minute != clk.minute {
+			clk = next_clk
+			needs_redraw = true
+		}
+
+		// Expire toast
+		if st.toast_len > 0 && now_ms >= st.toast_until {
+			st.toast_len = 0
+			needs_redraw = true
+		}
+
+		// Poll running child app
+		was_running := child_pid > 0
+		still_running := child_is_running(&child_pid)
+		if was_running && !still_running {
+			sdl.RaiseWindow(window)
+			needs_redraw = true
+		}
+
+		if needs_redraw && !still_running {
+			win_w, win_h: c.int
+			sdl.GetWindowSize(window, &win_w, &win_h)
+			new_scale := sdl.GetWindowPixelDensity(window)
+			if new_scale > 0 {
+				text_set_scale(&tr, new_scale)
+				scale = new_scale
+			}
+			ui_s := clamp(f32(win_h) / 1080.0, 0.55, 2.0)
+			want_icon_px := c.int(max(math.round(24.0 * ui_s * scale), 16.0))
+			if want_icon_px != sys_icon_px {
+				load_system_icons(renderer, &sys_icons, want_icon_px)
+				sys_icon_px = want_icon_px
+			}
+			dt := f32(now_ms - last_ticks) / 1000.0
+			last_ticks = now_ms
+
+			cmds := build_layout(
+				&st,
+				&clk,
+				app_icons,
+				sys_icons,
+				now_ms,
+				f32(win_w),
+				f32(win_h),
+				dt,
+			)
+
+			sdl.SetRenderDrawColor(renderer, 0, 0, 0, 255)
+			sdl.RenderClear(renderer)
+			render_clay_commands(renderer, &tr, &cmds, scale)
+			sdl.RenderPresent(renderer)
+			needs_redraw = false
+		}
+
+		// Compute idle-friendly wait timeout
+		timeout_ms: i32 = 5000
+		if still_running || cursor_visible || st.toast_len > 0 {
+			timeout_ms = 250
+		}
+
+		ev: sdl.Event
+		if !sdl.WaitEventTimeout(&ev, timeout_ms) {
+			continue
+		}
+
+		// Drain all queued events before rendering once
+		for {
+			now_ms = sdl.GetTicks()
+			#partial switch ev.type {
+			case .QUIT:
+				running = false
+
+			case .WINDOW_RESIZED,
+			     .WINDOW_PIXEL_SIZE_CHANGED,
+			     .WINDOW_EXPOSED,
+			     .WINDOW_FOCUS_GAINED:
+				needs_redraw = true
+
+			case .KEY_DOWN:
+				// Hide cursor on remote/keyboard navigation
+				if cursor_visible {
+					_ = sdl.HideCursor()
+					cursor_visible = false
+				}
+				action: UI_Action = .None
+				switch ev.key.key {
+				case sdl.K_LEFT, sdl.K_H:
+					ui_move_left(&st)
+					needs_redraw = true
+				case sdl.K_RIGHT, sdl.K_L:
+					ui_move_right(&st)
+					needs_redraw = true
+				case sdl.K_UP, sdl.K_K:
+					ui_move_up(&st)
+					needs_redraw = true
+				case sdl.K_DOWN, sdl.K_J:
+					ui_move_down(&st)
+					needs_redraw = true
+				case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE:
+					action = ui_activate(&st)
+					needs_redraw = true
+				case sdl.K_ESCAPE, sdl.K_BACKSPACE:
+					if st.modal != .None {
+						ui_back(&st)
+						needs_redraw = true
+					} else if windowed && ev.key.key == sdl.K_ESCAPE {
+						running = false
+					}
+				case sdl.K_Q:
+					if windowed {
+						running = false
+					}
+				}
+				if action != .None {
+					execute_action(&st, action, &child_pid, now_ms)
+					needs_redraw = true
+				}
+
+			case .MOUSE_MOTION:
+				if !cursor_visible {
+					_ = sdl.ShowCursor()
+					cursor_visible = true
+				}
+				cursor_last_move = now_ms
+				clay.SetPointerState({ev.motion.x, ev.motion.y}, false)
+				_, changed := ui_pointer_update(&st, false)
+				if changed {
+					needs_redraw = true
+				}
+
+			case .MOUSE_BUTTON_DOWN:
+				if ev.button.button == sdl.BUTTON_LEFT {
+					if !cursor_visible {
+						_ = sdl.ShowCursor()
+						cursor_visible = true
+					}
+					cursor_last_move = now_ms
+					clay.SetPointerState({ev.button.x, ev.button.y}, true)
+					action, changed := ui_pointer_update(&st, true)
+					if action != .None {
+						execute_action(&st, action, &child_pid, now_ms)
+					}
+					if changed || action != .None {
+						needs_redraw = true
+					}
+				}
+			}
+
+			free_all(context.temp_allocator)
+			if !sdl.PollEvent(&ev) {
+				break
+			}
+		}
+	}
+}
