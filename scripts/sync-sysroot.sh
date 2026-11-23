@@ -29,6 +29,8 @@ ssh "$target" '
 		usr/lib/libgcc_s.so* \
 		usr/lib/libSDL3.so* \
 		usr/lib/libSDL3_image.so* \
+		usr/lib/libSDL3_ttf.so* \
+		usr/lib/libturbojpeg.so* \
 		usr/lib/libdrm.so* \
 		usr/lib/libdisplay-info.so* \
 		usr/lib/libcurl.so* \

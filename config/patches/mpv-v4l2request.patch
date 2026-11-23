@@ -95,8 +95,20 @@
  
  err:
 --- a/video/out/drm_common.c	2026-11-05 02:33:41.000000000 +0300
-+++ b/video/out/drm_common.c	2026-11-23 16:07:46.495314521 +0300
-@@ -1392,6 +1392,8 @@
++++ b/video/out/drm_common.c	2026-11-23 18:59:01.265104176 +0300
+@@ -381,6 +381,11 @@
+     drm_object_set_property(request, atomic_ctx->draw_plane, "CRTC_W",  drm->mode.mode.hdisplay);
+     drm_object_set_property(request, atomic_ctx->draw_plane, "CRTC_H",  drm->mode.mode.vdisplay);
+ 
++    if (getenv("MPV_DRM_HDR10")) {
++        drm_object_set_property(request, atomic_ctx->connector, "Colorspace", DRM_MODE_COLORIMETRY_BT2020_RGB);
++        drm_object_set_property(request, atomic_ctx->connector, "max bpc", 10);
++    }
++
+     if (drmModeAtomicCommit(drm->fd, request, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL)) {
+         MP_ERR(drm, "Failed to commit ModeSetting atomic request: %s\n", mp_strerror(errno));
+         goto err;
+@@ -1392,6 +1397,8 @@
      int colorspace = pl_color_space_is_hdr(color) || pl_color_primaries_is_wide_gamut(color->primaries) ?
                       DRM_MODE_COLORIMETRY_BT2020_RGB : DRM_MODE_COLORIMETRY_DEFAULT;
      drm_object_set_property(atomic_ctx->request, atomic_ctx->connector, "Colorspace", colorspace);

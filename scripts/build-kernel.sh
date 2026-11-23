@@ -44,6 +44,8 @@ scripts_config="$src/scripts/config"
 	--enable IKCONFIG_PROC \
 	--enable AUTOFS_FS \
 	--enable ZRAM \
+	--enable SECURITY \
+	--enable SECURITY_LANDLOCK \
 	--disable MODULE_COMPRESS_GZIP \
 	--disable MODULE_COMPRESS_XZ \
 	--enable MODULE_COMPRESS_ZSTD

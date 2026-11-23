@@ -258,6 +258,11 @@ main :: proc() {
 					needs_redraw = true
 				}
 
+			case .WINDOW_MOUSE_ENTER:
+				if !cursor_visible {
+					_ = sdl.HideCursor()
+				}
+
 			case .MOUSE_MOTION:
 				if !cursor_visible {
 					_ = sdl.ShowCursor()

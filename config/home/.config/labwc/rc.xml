@@ -18,13 +18,13 @@
 
 	<keyboard>
 		<keybind key="XF86AudioRaiseVolume">
-			<action name="Execute" command="wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+" />
+			<action name="Execute" command="cec-ctl --to 5 --user-control-pressed ui-cmd=volume-up --user-control-released" />
 		</keybind>
 		<keybind key="XF86AudioLowerVolume">
-			<action name="Execute" command="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-" />
+			<action name="Execute" command="cec-ctl --to 5 --user-control-pressed ui-cmd=volume-down --user-control-released" />
 		</keybind>
 		<keybind key="XF86AudioMute">
-			<action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" />
+			<action name="Execute" command="cec-ctl --to 5 --user-control-pressed ui-cmd=mute --user-control-released" />
 		</keybind>
 		<keybind key="XF86HomePage">
 			<action name="If">

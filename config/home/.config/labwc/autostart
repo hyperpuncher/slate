@@ -1,2 +1,3 @@
 #!/bin/sh
+cec-ctl --playback --osd-name "ODROID-N2" --image-view-on --active-source phys-addr=2.1.0.0 >/dev/null 2>&1 &
 slate &
