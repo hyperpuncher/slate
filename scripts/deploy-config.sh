@@ -9,14 +9,16 @@ scp config/home/.bash_profile "$target:~/.bash_profile"
 scp config/home/.config/labwc/rc.xml config/home/.config/labwc/autostart "$target:~/.config/labwc/"
 ssh "$target" 'chmod +x ~/.config/labwc/autostart'
 
-# system configs (getty@tty1 autologin, volatile journald, alsa ucm2 for odroid-n2)
+# system configs (getty@tty1 autologin, volatile journald, alsa ucm2, power sudoers)
 ssh "$target" 'rm -rf /tmp/slate-sys && mkdir -p /tmp/slate-sys'
-scp -r config/systemd config/ucm2 "$target:/tmp/slate-sys/"
+scp -r config/systemd config/ucm2 config/sudoers "$target:/tmp/slate-sys/"
 ssh -t "$target" '
 	sudo install -Dm644 /tmp/slate-sys/systemd/getty@tty1.service.d/autologin.conf \
 		/etc/systemd/system/getty@tty1.service.d/autologin.conf &&
 	sudo install -Dm644 /tmp/slate-sys/systemd/journald.conf.d/volatile.conf \
 		/etc/systemd/journald.conf.d/volatile.conf &&
+	sudo install -Dm440 /tmp/slate-sys/sudoers/slate-power \
+		/etc/sudoers.d/slate-power &&
 	sudo install -Dm644 /tmp/slate-sys/ucm2/Amlogic/odroid-n2/odroid-n2.conf \
 		/usr/share/alsa/ucm2/Amlogic/odroid-n2/odroid-n2.conf &&
 	sudo install -Dm644 /tmp/slate-sys/ucm2/Amlogic/odroid-n2/HiFi.conf \

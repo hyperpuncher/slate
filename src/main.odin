@@ -35,12 +35,12 @@ execute_action :: proc(st: ^UI_State, action: UI_Action, child_pid: ^posix.pid_t
 			child_pid^ = pid
 		}
 	case .Reboot:
-		_, ok := spawn_command({"systemctl", "reboot"})
+		_, ok := spawn_command({"sudo", "-n", "/usr/bin/systemctl", "reboot"})
 		if !ok {
 			ui_set_toast(st, "reboot failed", now_ms)
 		}
 	case .Power_Off:
-		_, ok := spawn_command({"systemctl", "poweroff"})
+		_, ok := spawn_command({"sudo", "-n", "/usr/bin/systemctl", "poweroff"})
 		if !ok {
 			ui_set_toast(st, "power off failed", now_ms)
 		}
