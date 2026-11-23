@@ -55,6 +55,7 @@ main :: proc() {
 		}
 	}
 
+	_ = sdl.SetAppMetadata("slate", "0.1.0", "slate")
 	if !sdl.Init({.VIDEO}) {
 		fmt.eprintln("slate: SDL_Init failed:", sdl.GetError())
 		os.exit(1)
@@ -97,7 +98,7 @@ main :: proc() {
 
 	app_icons: [len(APPS)]^sdl.Texture
 	for app, i in APPS {
-		app_icons[i] = load_app_icon(renderer, app.cmd, 256)
+		app_icons[i] = load_app_icon(renderer, app.icon, 256)
 	}
 	defer for tex in app_icons {
 		if tex != nil {

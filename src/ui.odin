@@ -25,12 +25,13 @@ ICON_TINT_MUTED := COLOR_TEXT_MUTED
 App_Entry :: struct {
 	name: string,
 	cmd:  string,
+	icon: string,
 }
 
 APPS := [3]App_Entry {
-	{name = "leantube", cmd = "leantube"},
-	{name = "xenon", cmd = "xenon"},
-	{name = "spoti", cmd = "spoti"},
+	{name = "leantube", cmd = "leantube", icon = "leantube"},
+	{name = "xenon", cmd = "xenon", icon = "xenon"},
+	{name = "spoti", cmd = "spoti", icon = "app.spoti"},
 }
 
 System_Action :: enum {

@@ -26,5 +26,21 @@
 		<keybind key="XF86AudioMute">
 			<action name="Execute" command="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle" />
 		</keybind>
+		<keybind key="XF86HomePage">
+			<action name="If">
+				<query title="slate" />
+				<else>
+					<action name="Close" />
+				</else>
+			</action>
+		</keybind>
+		<keybind key="A-F4">
+			<action name="If">
+				<query title="slate" />
+				<else>
+					<action name="Close" />
+				</else>
+			</action>
+		</keybind>
 	</keyboard>
 </labwc_config>

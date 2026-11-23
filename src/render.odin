@@ -132,19 +132,28 @@ load_icon_file :: proc(renderer: ^sdl.Renderer, path: string, svg_size: c.int) -
 	return upload_surface(renderer, surface)
 }
 
-load_app_icon :: proc(renderer: ^sdl.Renderer, app_cmd: string, svg_size: c.int) -> ^sdl.Texture {
+load_app_icon :: proc(
+	renderer: ^sdl.Renderer,
+	icon_name: string,
+	svg_size: c.int,
+) -> ^sdl.Texture {
 	home := os.get_env("HOME", context.temp_allocator)
-	candidates := [?]string {
-		fmt.tprintf("%s/.local/share/icons/hicolor/scalable/apps/%s.svg", home, app_cmd),
-		fmt.tprintf("%s/.local/share/icons/hicolor/256x256/apps/%s.png", home, app_cmd),
-		fmt.tprintf("%s/.local/share/icons/hicolor/128x128/apps/%s.png", home, app_cmd),
-		fmt.tprintf("/usr/share/icons/hicolor/scalable/apps/%s.svg", app_cmd),
-		fmt.tprintf("/usr/share/icons/hicolor/256x256/apps/%s.png", app_cmd),
-		fmt.tprintf("/usr/share/icons/hicolor/128x128/apps/%s.png", app_cmd),
-		fmt.tprintf("/usr/share/pixmaps/%s.svg", app_cmd),
-		fmt.tprintf("/usr/share/pixmaps/%s.png", app_cmd),
+	bases := [2]string {
+		fmt.tprintf("%s/.local/share/icons/hicolor", home),
+		"/usr/share/icons/hicolor",
 	}
-	for path in candidates {
+	sizes := [?]string{"scalable", "1024x1024", "512x512", "256x256", "128x128"}
+	for base in bases {
+		for sz in sizes {
+			ext := sz == "scalable" ? "svg" : "png"
+			path := fmt.tprintf("%s/%s/apps/%s.%s", base, sz, icon_name, ext)
+			if tex := load_icon_file(renderer, path, svg_size); tex != nil {
+				return tex
+			}
+		}
+	}
+	for ext in ([2]string{"svg", "png"}) {
+		path := fmt.tprintf("/usr/share/pixmaps/%s.%s", icon_name, ext)
 		if tex := load_icon_file(renderer, path, svg_size); tex != nil {
 			return tex
 		}
