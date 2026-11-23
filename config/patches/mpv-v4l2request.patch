@@ -1,0 +1,107 @@
+--- a/video/out/hwdec/hwdec_drmprime.c	2026-11-05 02:33:41.000000000 +0300
++++ b/video/out/hwdec/hwdec_drmprime.c	2026-11-23 16:06:14.770894334 +0300
+@@ -40,6 +40,7 @@
+ 
+ struct priv_owner {
+     struct mp_hwdec_ctx hwctx;
++    struct mp_hwdec_ctx hwctx_v4l2;
+     int *formats;
+ 
+     struct dmabuf_interop dmabuf_interop;
+@@ -48,6 +49,9 @@
+ static void uninit(struct ra_hwdec *hw)
+ {
+     struct priv_owner *p = hw->priv;
++    if (p->hwctx_v4l2.driver_name)
++        hwdec_devices_remove(hw->devs, &p->hwctx_v4l2);
++    av_buffer_unref(&p->hwctx_v4l2.av_device_ref);
+     if (p->hwctx.driver_name)
+         hwdec_devices_remove(hw->devs, &p->hwctx);
+     av_buffer_unref(&p->hwctx.av_device_ref);
+@@ -134,6 +138,7 @@
+     MP_TARRAY_APPEND(p, p->formats, num_formats, IMGFMT_420P);
+     MP_TARRAY_APPEND(p, p->formats, num_formats, pixfmt2imgfmt(AV_PIX_FMT_NV16));
+     MP_TARRAY_APPEND(p, p->formats, num_formats, IMGFMT_P010);
++    MP_TARRAY_APPEND(p, p->formats, num_formats, pixfmt2imgfmt(AV_PIX_FMT_YUV420P10));
+ #ifdef AV_PIX_FMT_P210
+     MP_TARRAY_APPEND(p, p->formats, num_formats, pixfmt2imgfmt(AV_PIX_FMT_P210));
+ #endif
+@@ -152,6 +157,16 @@
+     p->hwctx.driver_name = hw->driver->name;
+     hwdec_devices_add(hw->devs, &p->hwctx);
+ 
++    enum AVHWDeviceType v4l2_type = av_hwdevice_find_type_by_name("v4l2request");
++    if (v4l2_type != AV_HWDEVICE_TYPE_NONE &&
++        av_hwdevice_ctx_create(&p->hwctx_v4l2.av_device_ref,
++                               v4l2_type, NULL, NULL, 0) == 0) {
++        p->hwctx_v4l2.hw_imgfmt = IMGFMT_DRMPRIME;
++        p->hwctx_v4l2.supported_formats = p->formats;
++        p->hwctx_v4l2.driver_name = hw->driver->name;
++        hwdec_devices_add(hw->devs, &p->hwctx_v4l2);
++    }
++
+     return 0;
+ }
+ 
+--- a/video/out/hwdec/hwdec_drmprime_overlay.c	2026-11-05 02:33:41.000000000 +0300
++++ b/video/out/hwdec/hwdec_drmprime_overlay.c	2026-11-23 16:20:37.318694576 +0300
+@@ -46,6 +46,7 @@
+ struct priv {
+     struct mp_log *log;
+     struct mp_hwdec_ctx hwctx;
++    struct mp_hwdec_ctx hwctx_v4l2;
+ 
+     struct mp_image_params params;
+ 
+@@ -167,6 +168,11 @@
+     }
+ 
+     if (hw_image) {
++        if (hw->ra_ctx && hw->ra_ctx->vo) {
++            struct pl_color_space color = hw_image->params.color;
++            pl_color_space_infer(&color);
++            vo_drm_set_color(hw->ra_ctx->vo, &color);
++        }
+ 
+         // grab draw plane windowing info to eventually upscale the overlay
+         // as egl windows could be upscaled to draw plane.
+@@ -237,6 +243,9 @@
+     disable_video_plane(hw);
+     set_current_frame(hw, NULL);
+ 
++    if (p->hwctx_v4l2.driver_name)
++        hwdec_devices_remove(hw->devs, &p->hwctx_v4l2);
++    av_buffer_unref(&p->hwctx_v4l2.av_device_ref);
+     hwdec_devices_remove(hw->devs, &p->hwctx);
+     av_buffer_unref(&p->hwctx.av_device_ref);
+ 
+@@ -317,6 +326,18 @@
+ 
+     hwdec_devices_add(hw->devs, &p->hwctx);
+ 
++    enum AVHWDeviceType v4l2_type = av_hwdevice_find_type_by_name("v4l2request");
++    if (v4l2_type != AV_HWDEVICE_TYPE_NONE &&
++        av_hwdevice_ctx_create(&p->hwctx_v4l2.av_device_ref,
++                               v4l2_type, NULL, NULL, 0) == 0) {
++        p->hwctx_v4l2 = (struct mp_hwdec_ctx) {
++            .driver_name = hw->driver->name,
++            .hw_imgfmt = IMGFMT_DRMPRIME,
++            .av_device_ref = p->hwctx_v4l2.av_device_ref,
++        };
++        hwdec_devices_add(hw->devs, &p->hwctx_v4l2);
++    }
++
+     return 0;
+ 
+ err:
+--- a/video/out/drm_common.c	2026-11-05 02:33:41.000000000 +0300
++++ b/video/out/drm_common.c	2026-11-23 16:07:46.495314521 +0300
+@@ -1392,6 +1392,8 @@
+     int colorspace = pl_color_space_is_hdr(color) || pl_color_primaries_is_wide_gamut(color->primaries) ?
+                      DRM_MODE_COLORIMETRY_BT2020_RGB : DRM_MODE_COLORIMETRY_DEFAULT;
+     drm_object_set_property(atomic_ctx->request, atomic_ctx->connector, "Colorspace", colorspace);
++    drm_object_set_property(atomic_ctx->request, atomic_ctx->connector, "max bpc",
++                            pl_color_space_is_hdr(color) ? 10 : 8);
+ 
+     const struct pl_hdr_metadata *hdr = &color->hdr;
+     struct hdr_output_metadata metadata = {

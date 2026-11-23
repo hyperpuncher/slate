@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+rev="ad8c2e36ee2d5a30442f6e4ca0e82df2622f8958"
+work=".cache/ffmpeg"
+src="$work/FFmpeg-$rev"
+build_dir="$work/build"
+stage="$work/stage"
+sysroot="$(realpath .cache/sysroot-arm64)"
+
+if [ ! -d "$sysroot/usr/lib/pkgconfig" ]; then
+	echo "error: sysroot missing pkgconfig; run 'just sysroot-arm64' first" >&2
+	exit 1
+fi
+
+mkdir -p "$work"
+
+tarball="$work/ffmpeg-$rev.tar.gz"
+if [ ! -f "$tarball" ]; then
+	echo "downloading chewitt/ffmpeg (armsoc-9.0.2) ..."
+	curl -fL --progress-bar "https://github.com/chewitt/ffmpeg/archive/$rev.tar.gz" -o "$tarball.part"
+	mv "$tarball.part" "$tarball"
+fi
+
+if [ ! -d "$src" ]; then
+	echo "extracting ffmpeg ..."
+	tar -xzf "$tarball" -C "$work"
+fi
+
+# Wrapper script so FFmpeg's configure calls pkg-config against the arm64 sysroot
+pkgcfg="$work/pkg-config-arm64"
+cat > "$pkgcfg" <<EOF
+#!/bin/sh
+export PKG_CONFIG_SYSROOT_DIR="$sysroot"
+export PKG_CONFIG_LIBDIR="$sysroot/usr/lib/pkgconfig:$sysroot/usr/share/pkgconfig"
+export PKG_CONFIG_PATH=""
+exec pkg-config "\$@"
+EOF
+chmod +x "$pkgcfg"
+
+# Install updated kernel UAPI headers (for V4L2_PIX_FMT_AM21C etc.) into a temporary include overlay
+uapi_inc="$work/uapi-inc"
+if [ ! -d "$uapi_inc/linux" ] && [ -d ".cache/kernel/linux-7.3.4" ]; then
+	make -C ".cache/kernel/linux-7.3.4" ARCH=arm64 INSTALL_HDR_PATH="$(realpath "$uapi_inc")" headers_install >/dev/null
+fi
+
+extra_cflags="--target=aarch64-unknown-linux-gnu --sysroot=$sysroot -I$(realpath "$uapi_inc")/include"
+extra_ldflags="--target=aarch64-unknown-linux-gnu -fuse-ld=lld --sysroot=$sysroot -L$sysroot/usr/lib"
+
+rm -rf "$build_dir" "$stage"
+mkdir -p "$build_dir" "$stage"
+
+src_abs="$(realpath "$src")"
+pkgcfg_abs="$(realpath "$pkgcfg")"
+stage_abs="$(realpath "$stage")"
+
+pushd "$build_dir" >/dev/null
+"$src_abs/configure" \
+	--prefix=/opt/ffmpeg-amlogic \
+	--enable-cross-compile \
+	--arch=aarch64 \
+	--target-os=linux \
+	--cc="clang" \
+	--cxx="clang++" \
+	--ld="clang" \
+	--ar="llvm-ar" \
+	--nm="llvm-nm" \
+	--ranlib="llvm-ranlib" \
+	--strip="llvm-strip" \
+	--pkg-config="$pkgcfg_abs" \
+	--extra-cflags="$extra_cflags" \
+	--extra-ldflags="$extra_ldflags" \
+	--enable-gpl \
+	--enable-version3 \
+	--enable-nonfree \
+	--enable-shared \
+	--disable-static \
+	--disable-doc \
+	--disable-debug \
+	--enable-neon \
+	--enable-pic \
+	--enable-libdrm \
+	--enable-libudev \
+	--enable-v4l2-request \
+	--enable-v4l2_m2m \
+	--enable-libdav1d \
+	--enable-openssl \
+	--enable-zlib \
+	--enable-bzlib
+
+make -j"$(nproc)"
+make DESTDIR="$stage_abs" install
+popd >/dev/null
+
+echo "staged ffmpeg-amlogic -> $stage/opt/ffmpeg-amlogic"
+ls -lh "$stage/opt/ffmpeg-amlogic/lib/"*.so* | head -n 20

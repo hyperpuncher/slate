@@ -95,3 +95,23 @@ deploy-config target=host:
 # build and install missing amlogic axg audio clock/reset modules via dkms
 install-audio-dkms target=host:
 	./scripts/install-audio-dkms.sh "{{target}}"
+
+# cross-compile linux 7.3.4 with libreelec amlogic patches (amvdec + hdr10 + hbr audio)
+build-kernel:
+	./scripts/build-kernel.sh
+
+# install cross-compiled amlogic kernel alongside stock linux-aarch64 on odroid
+deploy-kernel target=host:
+	./scripts/deploy-kernel.sh "{{target}}"
+
+# cross-compile chewitt/ffmpeg (armsoc-9.0.2 with v4l2-request) for odroid
+build-ffmpeg:
+	./scripts/build-ffmpeg.sh
+
+# cross-compile mpv + libmpv linked against /opt/ffmpeg-amlogic (immune to pacman updates)
+build-mpv:
+	./scripts/build-mpv.sh
+
+# install /opt/ffmpeg-amlogic (ffmpeg + mpv + libmpv) and axg-sound-card.conf on odroid
+deploy-ffmpeg target=host:
+	./scripts/deploy-ffmpeg.sh "{{target}}"
