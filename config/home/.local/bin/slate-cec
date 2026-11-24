@@ -1,0 +1,40 @@
+#!/bin/sh
+set -u
+
+claim_cec() {
+	cec-ctl --clear >/dev/null 2>&1 || true
+	cec-ctl --playback --osd-name "ODROID-N2" >/dev/null 2>&1 || true
+}
+
+hdmi_on() {
+	wlr-randr --output HDMI-A-1 --on >/dev/null 2>&1 || true
+}
+
+hdmi_off() {
+	pkill -TERM -x xenon 2>/dev/null || true
+	pkill -TERM -x leantube 2>/dev/null || true
+	sudo -n /usr/bin/chvt 1 2>/dev/null || true
+	wlr-randr --output HDMI-A-1 --off >/dev/null 2>&1 || true
+}
+
+cec-ctl --playback --osd-name "ODROID-N2" --image-view-on --active-source phys-addr=2.1.0.0 >/dev/null 2>&1 || claim_cec
+
+while true; do
+	stdbuf -oL cec-follower -n -s -m 2>/dev/null | while IFS= read -r line; do
+		case "$line" in
+			*"Power Status: Standby"*|*"STANDBY (0x36)"*)
+				hdmi_off
+				;;
+			*"Power Status: On"*|*"SET_STREAM_PATH"*|*"ROUTING_CHANGE"*)
+				hdmi_on
+				;;
+			*"Event: State Change: PA: "[0-9]*"LA mask: 0x0000"*)
+				(sleep 1 && claim_cec && hdmi_on) &
+				;;
+			*"Event: State Change: PA: "[0-9]*)
+				hdmi_on
+				;;
+		esac
+	done
+	sleep 2
+done
