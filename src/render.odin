@@ -110,6 +110,9 @@ destroy_system_icons :: proc(icons: ^[System_Action]^sdl.Texture) {
 }
 
 load_icon_file :: proc(renderer: ^sdl.Renderer, path: string, svg_size: c.int) -> ^sdl.Texture {
+	if !os.exists(path) {
+		return nil
+	}
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	if strings.has_suffix(path, ".svg") {
 		stream := sdl.IOFromFile(cpath, "rb")

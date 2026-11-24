@@ -1,6 +1,7 @@
 package slate
 
 import clay "../vendor/clay"
+import "base:runtime"
 import "core:c"
 import "core:fmt"
 import "core:math"
@@ -10,7 +11,7 @@ import sdl "vendor:sdl3"
 CURSOR_IDLE_MS :: 2500
 
 clay_error_handler :: proc "c" (err: clay.ErrorData) {
-	context = {}
+	context = runtime.default_context()
 	if err.errorText.length > 0 {
 		fmt.eprintln(
 			"clay error:",
@@ -163,7 +164,9 @@ main :: proc() {
 			sdl.GetWindowSize(window, &win_w, &win_h)
 			new_scale := sdl.GetWindowPixelDensity(window)
 			if new_scale > 0 {
-				text_set_scale(&tr, new_scale)
+				if text_set_scale(&tr, new_scale) {
+					clay.ResetMeasureTextCache()
+				}
 				scale = new_scale
 			}
 			ui_s := clamp(f32(win_h) / 1080.0, 0.55, 2.0)

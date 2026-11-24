@@ -9,6 +9,7 @@ import sdl "vendor:sdl3"
 import stbtt "vendor:stb/truetype"
 
 FONT_BYTES :: #load("../assets/fonts/Geist.ttf")
+TEXT_CACHE_MAX :: 128
 
 Text_Key :: struct {
 	text:      string,
@@ -53,12 +54,14 @@ text_clear_cache :: proc(tr: ^Text_Renderer) {
 	clear(&tr.cache)
 }
 
-text_set_scale :: proc(tr: ^Text_Renderer, scale: f32) {
+text_set_scale :: proc(tr: ^Text_Renderer, scale: f32) -> bool {
 	clamped := max(scale, 1.0)
 	if math.abs(tr.scale - clamped) > 0.01 {
 		tr.scale = clamped
 		text_clear_cache(tr)
+		return true
 	}
+	return false
 }
 
 text_measure_px :: proc(tr: ^Text_Renderer, text: string, px_height: f32) -> (w: f32, h: f32) {
@@ -118,6 +121,9 @@ text_get_or_create :: proc(
 	if cached, ok := tr.cache[key]; ok {
 		return cached, true
 	}
+	if len(tr.cache) >= TEXT_CACHE_MAX {
+		text_clear_cache(tr)
+	}
 
 	sf := stbtt.ScaleForPixelHeight(&tr.font, f32(px_height))
 	ascent, descent, line_gap: c.int
@@ -128,8 +134,7 @@ text_get_or_create :: proc(
 	pw, _ := text_measure_px(tr, text, f32(px_height))
 	tex_w := max(i32(math.ceil(pw)) + 2, 1)
 
-	alpha_buf := make([]u8, int(tex_w) * int(tex_h))
-	defer delete(alpha_buf)
+	alpha_buf := make([]u8, int(tex_w) * int(tex_h), context.temp_allocator)
 
 	pen_x: f32 = 1.0
 	prev: rune = 0
@@ -142,7 +147,7 @@ text_get_or_create :: proc(
 		gw := x1 - x0
 		gh := y1 - y0
 		if gw > 0 && gh > 0 {
-			glyph_buf := make([]u8, int(gw) * int(gh))
+			glyph_buf := make([]u8, int(gw) * int(gh), context.temp_allocator)
 			stbtt.MakeCodepointBitmap(&tr.font, raw_data(glyph_buf), gw, gh, gw, sf, sf, r)
 			dst_x0 := i32(math.round(pen_x)) + i32(x0)
 			dst_y0 := baseline + i32(y0)
@@ -163,7 +168,6 @@ text_get_or_create :: proc(
 					}
 				}
 			}
-			delete(glyph_buf)
 		}
 		adv, lsb: c.int
 		stbtt.GetCodepointHMetrics(&tr.font, r, &adv, &lsb)
@@ -171,8 +175,7 @@ text_get_or_create :: proc(
 		prev = r
 	}
 
-	rgba := make([]u8, int(tex_w) * int(tex_h) * 4)
-	defer delete(rgba)
+	rgba := make([]u8, int(tex_w) * int(tex_h) * 4, context.temp_allocator)
 	for i in 0 ..< len(alpha_buf) {
 		a := alpha_buf[i]
 		rgba[i * 4 + 0] = 255
