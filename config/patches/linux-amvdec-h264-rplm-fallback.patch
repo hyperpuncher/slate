@@ -1,0 +1,17 @@
+--- a/drivers/media/platform/amlogic/amvdec/codec_h264.c
++++ b/drivers/media/platform/amlogic/amvdec/codec_h264.c
+@@ -650,12 +650,11 @@
+ 			ret = h264_refs_modify(l1, &n1, refs, n, sr, 1,
+ 					       max_pic_num);
+ 		if (ret) {
+-			dev_err_ratelimited(core->dev_dec,
+-					    "h264 multi: invalid reference-list modification frame_num=%u active=%u/%u mods=%u/%u\n",
++			dev_warn_ratelimited(core->dev_dec,
++					     "h264 multi: ignoring invalid reference-list modification frame_num=%u active=%u/%u mods=%u/%u\n",
+ 				sr->frame_num, sr->num_ref_idx_active[0],
+ 				sr->num_ref_idx_active[1], sr->n_mod[0],
+ 				sr->n_mod[1]);
+-			return ret;
+ 		}
+ 		if (sr->num_ref_idx_active[0] && n0 > sr->num_ref_idx_active[0])
+ 			n0 = sr->num_ref_idx_active[0];

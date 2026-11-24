@@ -1,21 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-le_dir="${LIBREELEC_DIR:-$HOME/docs/LibreELEC.tv}"
 kver="7.3.4"
+le_rev="b0e660509ef0891be53599838be8ea71590b2b59"
 fw_rev="d77a42f064e57b9f7a0460f3dc1ae4e1c859568f"
 work=".cache/kernel"
 src="$work/linux-$kver"
+le_src="$work/LibreELEC.tv-$le_rev"
 stage="$work/stage"
-
-if [ ! -d "$le_dir/projects/Amlogic/patches/linux" ]; then
-	echo "error: LibreELEC.tv not found at $le_dir" >&2
-	exit 1
-fi
 
 mkdir -p "$work"
 
-# 1. Download Linux 7.3.4 tarball
+# 1. Fetch pinned LibreELEC Amlogic patches and kernel config
+le_tar="$work/LibreELEC.tv-$le_rev.tar.gz"
+if [ ! -d "$le_src/projects/Amlogic/patches/linux" ]; then
+	if [ ! -f "$le_tar" ]; then
+		echo "downloading LibreELEC.tv @ ${le_rev:0:12} ..."
+		curl -fL --progress-bar "https://github.com/LibreELEC/LibreELEC.tv/archive/$le_rev.tar.gz" -o "$le_tar.part"
+		mv "$le_tar.part" "$le_tar"
+	fi
+	echo "extracting LibreELEC Amlogic patches and config ..."
+	tar -xzf "$le_tar" -C "$work" \
+		"LibreELEC.tv-$le_rev/projects/Amlogic/patches/linux" \
+		"LibreELEC.tv-$le_rev/projects/Amlogic/linux/linux.aarch64.conf"
+fi
+
+# 2. Download mainline Linux tarball
 tarball="$work/linux-$kver.tar.xz"
 if [ ! -f "$tarball" ]; then
 	echo "downloading linux-$kver.tar.xz ..."
@@ -23,43 +33,48 @@ if [ ! -f "$tarball" ]; then
 	mv "$tarball.part" "$tarball"
 fi
 
-# 2. Extract and apply LibreELEC Amlogic patches
+# 3. Extract and apply LibreELEC Amlogic patches
 if [ ! -f "$src/.patched" ]; then
 	rm -rf "$src"
 	echo "extracting linux-$kver ..."
 	tar -xf "$tarball" -C "$work"
 	echo "applying LibreELEC Amlogic patches ..."
-	for p in "$le_dir"/projects/Amlogic/patches/linux/amlogic-*.patch; do
+	for p in "$le_src"/projects/Amlogic/patches/linux/amlogic-*.patch; do
 		patch -d "$src" -p1 -s --batch < "$p"
+	done
+	for p in config/patches/linux-*.patch; do
+		[ -f "$p" ] && patch -d "$src" -p1 -s --batch < "$p"
 	done
 	touch "$src/.patched"
 fi
 
-# 3. Configure from LibreELEC's Amlogic aarch64 config
-cp "$le_dir/projects/Amlogic/linux/linux.aarch64.conf" "$src/.config"
-scripts_config="$src/scripts/config"
-"$scripts_config" --file "$src/.config" \
-	--set-str LOCALVERSION "-amlogic" \
-	--set-str INITRAMFS_SOURCE "" \
-	--enable IKCONFIG_PROC \
-	--enable AUTOFS_FS \
-	--enable ZRAM \
-	--enable SECURITY \
-	--enable SECURITY_LANDLOCK \
-	--disable MODULE_COMPRESS_GZIP \
-	--disable MODULE_COMPRESS_XZ \
-	--enable MODULE_COMPRESS_ZSTD
+# 4. Configure from LibreELEC's Amlogic aarch64 config (keep existing .config for fast incremental builds)
+if [ ! -f "$src/.config" ]; then
+	cp "$le_src/projects/Amlogic/linux/linux.aarch64.conf" "$src/.config"
+	scripts_config="$src/scripts/config"
+	"$scripts_config" --file "$src/.config" \
+		--set-str LOCALVERSION "-amlogic" \
+		--set-str INITRAMFS_SOURCE "" \
+		--enable IKCONFIG_PROC \
+		--enable AUTOFS_FS \
+		--enable ZRAM \
+		--enable SECURITY \
+		--enable SECURITY_LANDLOCK \
+		--disable MODULE_COMPRESS_GZIP \
+		--disable MODULE_COMPRESS_XZ \
+		--enable MODULE_COMPRESS_ZSTD
 
-make -C "$src" ARCH=arm64 LLVM=1 olddefconfig
+	make -C "$src" ARCH=arm64 LLVM=1 olddefconfig
+fi
 
-# 4. Cross-compile kernel Image, ODROID-N2 DTB, and modules
+# 5. Cross-compile kernel Image, ODROID-N2 DTB, and modules
 echo "building linux-$kver-amlogic on $(nproc) cores ..."
 make -C "$src" -j"$(nproc)" ARCH=arm64 LLVM=1 \
 	Image \
 	amlogic/meson-g12b-odroid-n2.dtb \
 	modules
 
-# 5. Stage output into .cache/kernel/stage
+# 6. Stage output into .cache/kernel/stage
 rm -rf "$stage"
 mkdir -p "$stage/boot/dtbs-amlogic/amlogic" "$stage/usr/lib/firmware/meson/vdec"
 cp "$src/arch/arm64/boot/Image" "$stage/boot/Image-amlogic"
@@ -70,7 +85,7 @@ make -C "$src" ARCH=arm64 LLVM=1 INSTALL_MOD_PATH="$(realpath "$stage")/usr" INS
 krel="$(make -s -C "$src" ARCH=arm64 LLVM=1 kernelrelease)"
 rm -f "$stage/usr/lib/modules/$krel/build" "$stage/usr/lib/modules/$krel/source"
 
-# 6. Fetch LibreELEC meson-firmware blobs (needed by amvdec: g12a_h264_multi.bin, etc.)
+# 7. Fetch LibreELEC meson-firmware blobs (needed by amvdec: g12a_h264_multi.bin, etc.)
 fw_tar="$work/meson-firmware-$fw_rev.tar.gz"
 if [ ! -f "$fw_tar" ]; then
 	echo "downloading meson-firmware ..."

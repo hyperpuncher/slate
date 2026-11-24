@@ -84,17 +84,13 @@ setup target=host:
 # install display, audio, and media packages
 install-stack target=host:
 	ssh -t "{{target}}" 'sudo pacman -S --needed \
-		mesa labwc \
+		mesa labwc kanshi wlr-randr noto-fonts noto-fonts-cjk noto-fonts-emoji \
 		pipewire pipewire-alsa pipewire-pulse wireplumber \
 		sdl3 sdl3_image ffmpeg libass libnfs libjpeg-turbo'
 
 # deploy labwc, autologin, journald, and ucm2 configs to the odroid
 deploy-config target=host:
 	./scripts/deploy-config.sh "{{target}}"
-
-# build and install missing amlogic axg audio clock/reset modules via dkms
-install-audio-dkms target=host:
-	./scripts/install-audio-dkms.sh "{{target}}"
 
 # cross-compile linux 7.3.4 with libreelec amlogic patches (amvdec + hdr10 + hbr audio)
 build-kernel:

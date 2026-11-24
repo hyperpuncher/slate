@@ -28,7 +28,7 @@ label amlogic
   menu label Arch Linux ARM 7.3.4-amlogic (amvdec + HDR10 + HBR)
   linux /boot/Image-amlogic
   fdtdir /boot/dtbs-amlogic/
-  append root=/dev/mmcblk0p1 console=ttyAML0,115200n8 loglevel=6 rw earlycon consoleblank=0
+  append root=/dev/mmcblk0p1 console=ttyAML0,115200n8 loglevel=6 rw earlycon consoleblank=0 cma=640M
 
 label arch
   menu label Arch Linux ARM linux-aarch64 (fallback)

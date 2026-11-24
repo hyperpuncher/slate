@@ -117,3 +117,42 @@
  
      const struct pl_hdr_metadata *hdr = &color->hdr;
      struct hdr_output_metadata metadata = {
+--- a/demux/dovi_split.c
++++ b/demux/dovi_split.c
+@@ -15,6 +15,7 @@
+  * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <stdlib.h>
+ #include <string.h>
+ 
+ #include <libavcodec/avcodec.h>
+@@ -51,6 +52,8 @@
+ struct mp_dovi_split *mp_dovi_split_create(struct demuxer *demuxer,
+                                            struct sh_stream *bl)
+ {
++    if (getenv("MPV_NO_DOVI_EL"))
++        return NULL;
+     if (!bl || bl->type != STREAM_VIDEO || !bl->codec ||
+         !bl->codec->codec || strcmp(bl->codec->codec, "hevc") != 0)
+         return NULL;
+--- a/filters/f_enhancement_pair.c
++++ b/filters/f_enhancement_pair.c
+@@ -15,6 +15,8 @@
+  * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <stdlib.h>
++
+ #include <libavutil/buffer.h>
+ 
+ #include "common/common.h"
+@@ -215,7 +217,7 @@
+ struct mp_filter *mp_enhancement_pair_create(struct mp_filter *parent,
+                                              struct sh_stream *el_sh)
+ {
+-    if (!el_sh)
++    if (!el_sh || getenv("MPV_NO_DOVI_EL"))
+         return NULL;
+ 
+     struct mp_filter *f = mp_filter_create(parent, &pair_filter);
