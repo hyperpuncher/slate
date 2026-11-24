@@ -48,9 +48,9 @@ clock_now :: proc() -> Clock_Text {
 	return out
 }
 
-command_exists :: proc(name: string) -> bool {
+resolve_command :: proc(name: string) -> (path: string, ok: bool) {
 	if strings.contains_rune(name, '/') {
-		return os.exists(name)
+		return name, os.exists(name)
 	}
 	path_env := os.get_env("PATH", context.temp_allocator)
 	for dir in strings.split_iterator(&path_env, ":") {
@@ -59,20 +59,31 @@ command_exists :: proc(name: string) -> bool {
 		}
 		candidate, err := filepath.join({dir, name}, context.temp_allocator)
 		if err == nil && os.exists(candidate) {
-			return true
+			return candidate, true
 		}
 	}
-	return false
+	if home := os.get_env("HOME", context.temp_allocator); len(home) > 0 {
+		candidate, err := filepath.join({home, ".local", "bin", name}, context.temp_allocator)
+		if err == nil && os.exists(candidate) {
+			return candidate, true
+		}
+	}
+	return "", false
 }
 
 spawn_command :: proc(args: []string) -> (pid: posix.pid_t, ok: bool) {
-	if len(args) == 0 || !command_exists(args[0]) {
+	if len(args) == 0 {
+		return 0, false
+	}
+	exe, found := resolve_command(args[0])
+	if !found {
 		return 0, false
 	}
 
 	c_args := make([]cstring, len(args) + 1, context.temp_allocator)
-	for a, i in args {
-		c_args[i] = strings.clone_to_cstring(a, context.temp_allocator)
+	c_args[0] = strings.clone_to_cstring(exe, context.temp_allocator)
+	for i in 1 ..< len(args) {
+		c_args[i] = strings.clone_to_cstring(args[i], context.temp_allocator)
 	}
 	c_args[len(args)] = nil
 

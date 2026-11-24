@@ -17,15 +17,6 @@
 	</windowRules>
 
 	<keyboard>
-		<keybind key="XF86AudioRaiseVolume">
-			<action name="Execute" command="cec-ctl --to 5 --user-control-pressed ui-cmd=volume-up --user-control-released" />
-		</keybind>
-		<keybind key="XF86AudioLowerVolume">
-			<action name="Execute" command="cec-ctl --to 5 --user-control-pressed ui-cmd=volume-down --user-control-released" />
-		</keybind>
-		<keybind key="XF86AudioMute">
-			<action name="Execute" command="cec-ctl --to 5 --user-control-pressed ui-cmd=mute --user-control-released" />
-		</keybind>
 		<keybind key="XF86HomePage">
 			<action name="If">
 				<query title="slate" />

@@ -118,6 +118,8 @@ main :: proc() {
 	clay.SetMeasureTextFunction(clay_measure_text, &tr)
 
 	// Start with cursor hidden for TV usage; show only when mouse moves.
+	volume_start()
+
 	_ = sdl.HideCursor()
 	cursor_visible := false
 	cursor_last_move: u64 = 0
@@ -225,7 +227,13 @@ main :: proc() {
 					cursor_visible = false
 				}
 				action: UI_Action = .None
-				switch ev.key.key {
+				key := ev.key.key
+				if ev.key.raw == 352 || key == sdl.K_SELECT {
+					key = sdl.K_RETURN
+				} else if ev.key.raw == 158 || ev.key.raw == 174 || key == sdl.K_AC_BACK {
+					key = sdl.K_ESCAPE
+				}
+				switch key {
 				case sdl.K_LEFT, sdl.K_H:
 					ui_move_left(&st)
 					needs_redraw = true
@@ -245,7 +253,7 @@ main :: proc() {
 					if st.modal != .None {
 						ui_back(&st)
 						needs_redraw = true
-					} else if windowed && ev.key.key == sdl.K_ESCAPE {
+					} else if windowed && key == sdl.K_ESCAPE {
 						running = false
 					}
 				case sdl.K_Q:
