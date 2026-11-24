@@ -56,6 +56,7 @@ if [ ! -f "$src/.config" ]; then
 		--set-str LOCALVERSION "-amlogic" \
 		--set-str INITRAMFS_SOURCE "" \
 		--enable IKCONFIG_PROC \
+		--enable MEDIA_CEC_RC \
 		--enable AUTOFS_FS \
 		--enable ZRAM \
 		--enable SECURITY \
