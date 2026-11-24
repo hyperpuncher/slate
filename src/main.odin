@@ -5,7 +5,6 @@ import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:os"
-import "core:sys/posix"
 import sdl "vendor:sdl3"
 
 CURSOR_IDLE_MS :: 2500
@@ -21,18 +20,18 @@ clay_error_handler :: proc "c" (err: clay.ErrorData) {
 	}
 }
 
-execute_action :: proc(st: ^UI_State, action: UI_Action, child_pid: ^posix.pid_t, now_ms: u64) {
+execute_action :: proc(st: ^UI_State, action: UI_Action, child: ^os.Process, now_ms: u64) {
 	switch action {
 	case .None:
 	case .Launch_App:
 		app := APPS[st.app_index]
-		pid, ok := spawn_command({app.cmd})
+		p, ok := spawn_command({app.cmd})
 		if !ok {
 			msg_buf: [64]u8
 			msg := fmt.bprintf(msg_buf[:], "%s not installed", app.cmd)
 			ui_set_toast(st, msg, now_ms)
 		} else {
-			child_pid^ = pid
+			child^ = p
 		}
 	case .Reboot:
 		_, ok := spawn_command({"sudo", "-n", "/usr/bin/systemctl", "reboot"})
@@ -69,19 +68,16 @@ main :: proc() {
 		flags += {.FULLSCREEN}
 	}
 
-	window := sdl.CreateWindow("slate", 1280, 720, flags)
-	if window == nil {
-		fmt.eprintln("slate: CreateWindow failed:", sdl.GetError())
+	window: ^sdl.Window
+	renderer: ^sdl.Renderer
+	if !sdl.CreateWindowAndRenderer("slate", 1280, 720, flags, &window, &renderer) {
+		fmt.eprintln("slate: CreateWindowAndRenderer failed:", sdl.GetError())
 		os.exit(1)
 	}
-	defer sdl.DestroyWindow(window)
-
-	renderer := sdl.CreateRenderer(window, nil)
-	if renderer == nil {
-		fmt.eprintln("slate: CreateRenderer failed:", sdl.GetError())
-		os.exit(1)
+	defer {
+		sdl.DestroyRenderer(renderer)
+		sdl.DestroyWindow(window)
 	}
-	defer sdl.DestroyRenderer(renderer)
 	sdl.SetRenderVSync(renderer, 1)
 
 	scale := sdl.GetWindowPixelDensity(window)
@@ -126,12 +122,13 @@ main :: proc() {
 
 	st: UI_State
 	clk := clock_now()
-	child_pid: posix.pid_t = 0
+	child: os.Process
 	running := true
 	needs_redraw := true
 	last_ticks := sdl.GetTicks()
 
 	for running {
+		free_all(context.temp_allocator)
 		now_ms := sdl.GetTicks()
 
 		// Hide cursor after idle timeout
@@ -154,8 +151,8 @@ main :: proc() {
 		}
 
 		// Poll running child app
-		was_running := child_pid > 0
-		still_running := child_is_running(&child_pid)
+		was_running := child.pid > 0
+		still_running := child_is_running(&child)
 		if was_running && !still_running {
 			sdl.RaiseWindow(window)
 			needs_redraw = true
@@ -262,7 +259,7 @@ main :: proc() {
 					}
 				}
 				if action != .None {
-					execute_action(&st, action, &child_pid, now_ms)
+					execute_action(&st, action, &child, now_ms)
 					needs_redraw = true
 				}
 
@@ -296,7 +293,7 @@ main :: proc() {
 					clay.SetPointerState({ev.button.x, ev.button.y}, true)
 					action, changed := ui_pointer_update(&st, true)
 					if action != .None {
-						execute_action(&st, action, &child_pid, now_ms)
+						execute_action(&st, action, &child, now_ms)
 					}
 					if changed || action != .None {
 						needs_redraw = true

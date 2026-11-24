@@ -1,11 +1,14 @@
 package slate
 
-import "core:c"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:sync"
 import "core:sys/posix"
+
+@(private = "file")
+process_start_mu: sync.Mutex
 
 Clock_Text :: struct {
 	time_buf: [16]u8,
@@ -71,42 +74,40 @@ resolve_command :: proc(name: string) -> (path: string, ok: bool) {
 	return "", false
 }
 
-spawn_command :: proc(args: []string) -> (pid: posix.pid_t, ok: bool) {
+// Serialized wrapper around os.process_start (not thread-safe in core:os).
+start_process :: proc(desc: os.Process_Desc) -> (os.Process, os.Error) {
+	sync.mutex_guard(&process_start_mu)
+	return os.process_start(desc)
+}
+
+spawn_command :: proc(args: []string) -> (proc_handle: os.Process, ok: bool) {
 	if len(args) == 0 {
-		return 0, false
+		return {}, false
 	}
 	exe, found := resolve_command(args[0])
 	if !found {
-		return 0, false
+		return {}, false
 	}
 
-	c_args := make([]cstring, len(args) + 1, context.temp_allocator)
-	c_args[0] = strings.clone_to_cstring(exe, context.temp_allocator)
-	for i in 1 ..< len(args) {
-		c_args[i] = strings.clone_to_cstring(args[i], context.temp_allocator)
-	}
-	c_args[len(args)] = nil
+	cmd := make([]string, len(args), context.temp_allocator)
+	cmd[0] = exe
+	copy(cmd[1:], args[1:])
 
-	child := posix.fork()
-	if child < 0 {
-		return 0, false
+	p, err := start_process({command = cmd, stdout = os.stdout, stderr = os.stderr})
+	if err != nil {
+		return {}, false
 	}
-	if child == 0 {
-		posix.execvp(c_args[0], raw_data(c_args))
-		posix._exit(127)
-	}
-	return child, true
+	return p, true
 }
 
-child_is_running :: proc(pid: ^posix.pid_t) -> bool {
-	if pid^ <= 0 {
+child_is_running :: proc(child: ^os.Process) -> bool {
+	if child.pid <= 0 {
 		return false
 	}
-	status: c.int
-	res := posix.waitpid(pid^, &status, {.NOHANG})
-	if res == 0 {
+	state, err := os.process_wait(child^, timeout = 0)
+	if err == .Timeout || (err == nil && !state.exited) {
 		return true
 	}
-	pid^ = 0
+	child^ = {}
 	return false
 }

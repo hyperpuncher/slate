@@ -32,7 +32,7 @@ Evdev_Event :: struct {
 }
 
 @(private = "file")
-vol_cmd_for_key :: proc(code: u16) -> cstring {
+vol_cmd_for_key :: proc(code: u16) -> string {
 	switch code {
 	case VOL_KEY_UP:
 		return "ui-cmd=volume-up"
@@ -41,35 +41,25 @@ vol_cmd_for_key :: proc(code: u16) -> cstring {
 	case VOL_KEY_MUTE:
 		return "ui-cmd=mute"
 	}
-	return nil
+	return ""
 }
 
 @(private = "file")
-vol_run_cec :: proc(a1, a2, a3: cstring) {
-	pid := posix.fork()
-	if pid == 0 {
-		nullfd := posix.open("/dev/null", {.WRONLY})
-		if nullfd >= 0 {
-			_ = posix.dup2(nullfd, posix.STDOUT_FILENO)
-			_ = posix.dup2(nullfd, posix.STDERR_FILENO)
-			posix.close(nullfd)
+vol_run_cec :: proc(extra: ..string) {
+	buf: [8]string
+	buf[0] = "cec-ctl"
+	buf[1] = "--skip-info"
+	buf[2] = "--to"
+	buf[3] = "5"
+	n := 4
+	for arg in extra {
+		if n < len(buf) {
+			buf[n] = arg
+			n += 1
 		}
-		argv: [8]cstring
-		n := 0
-		argv[n] = "cec-ctl"; n += 1
-		argv[n] = "--skip-info"; n += 1
-		argv[n] = "--to"; n += 1
-		argv[n] = "5"; n += 1
-		if a1 != nil {argv[n] = a1; n += 1}
-		if a2 != nil {argv[n] = a2; n += 1}
-		if a3 != nil {argv[n] = a3; n += 1}
-		argv[n] = nil
-		posix.execvp("cec-ctl", raw_data(argv[:]))
-		posix._exit(127)
 	}
-	if pid > 0 {
-		st: c.int
-		_ = posix.waitpid(pid, &st, {})
+	if p, err := start_process({command = buf[:n]}); err == nil {
+		_, _ = os.process_wait(p)
 	}
 }
 
@@ -98,6 +88,8 @@ volume_loop :: proc() {
 	next_repeat: time.Tick
 
 	for {
+		free_all(context.temp_allocator)
+
 		timeout: c.int = -1
 		if held_code != 0 {
 			rem := time.duration_milliseconds(time.tick_diff(time.tick_now(), next_repeat))
@@ -130,26 +122,26 @@ volume_loop :: proc() {
 			    size_of(Evdev_Event) {
 				if ev.type != VOL_EV_KEY {continue}
 				cmd := vol_cmd_for_key(ev.code)
-				if cmd == nil {continue}
+				if cmd == "" {continue}
 
 				if ev.value == 1 {
 					if ev.code == VOL_KEY_MUTE {
 						vol_run_cec("--user-control-pressed", cmd, "--user-control-released")
 					} else {
 						held_code = ev.code
-						vol_run_cec("--user-control-pressed", cmd, nil)
+						vol_run_cec("--user-control-pressed", cmd)
 						next_repeat = time.tick_add(time.tick_now(), VOL_HOLD_DELAY)
 					}
 				} else if ev.value == 0 && ev.code == held_code {
 					held_code = 0
-					vol_run_cec("--user-control-released", nil, nil)
+					vol_run_cec("--user-control-released")
 				}
 			}
 		}
 
 		if held_code != 0 && time.tick_diff(time.tick_now(), next_repeat) <= 0 {
-			if cmd := vol_cmd_for_key(held_code); cmd != nil {
-				vol_run_cec("--user-control-pressed", cmd, nil)
+			if cmd := vol_cmd_for_key(held_code); cmd != "" {
+				vol_run_cec("--user-control-pressed", cmd)
 			}
 			next_repeat = time.tick_add(time.tick_now(), VOL_HOLD_REPEAT)
 		}
