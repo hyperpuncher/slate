@@ -19,6 +19,8 @@ ssh -t "$target" '
 		/etc/systemd/system/getty@tty1.service.d/autologin.conf &&
 	sudo install -Dm644 /tmp/slate-sys/systemd/journald.conf.d/volatile.conf \
 		/etc/systemd/journald.conf.d/volatile.conf &&
+	sudo install -Dm644 /tmp/slate-sys/systemd/logind.conf.d/power-key.conf \
+		/etc/systemd/logind.conf.d/power-key.conf &&
 	sudo rm -f /etc/sudoers.d/slate-power &&
 	sudo install -Dm440 /tmp/slate-sys/sudoers/slate-power \
 		/etc/sudoers.d/zz-slate-power &&

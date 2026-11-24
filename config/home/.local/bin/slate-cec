@@ -7,10 +7,12 @@ claim_cec() {
 }
 
 hdmi_on() {
+	rm -f /tmp/slate-standby
 	wlr-randr --output HDMI-A-1 --on >/dev/null 2>&1 || true
 }
 
 hdmi_off() {
+	: > /tmp/slate-standby
 	pkill -TERM -x xenon 2>/dev/null || true
 	pkill -TERM -x leantube 2>/dev/null || true
 	sudo -n /usr/bin/chvt 1 2>/dev/null || true
