@@ -264,6 +264,9 @@ main :: proc() {
 				}
 
 			case .MOUSE_MOTION:
+				if ev.motion.xrel == 0 && ev.motion.yrel == 0 {
+					break
+				}
 				if !cursor_visible {
 					_ = sdl.ShowCursor()
 					cursor_visible = true
