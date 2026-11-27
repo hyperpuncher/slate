@@ -19,6 +19,8 @@ ssh -t "$target" '
 	sudo rm -rf /opt/ffmpeg-amlogic
 	sudo mv /tmp/slate-ffmpeg/opt/ffmpeg-amlogic /opt/ffmpeg-amlogic
 	sudo install -Dm644 /tmp/slate-ffmpeg/axg-sound-card.conf /usr/share/alsa/cards/axg-sound-card.conf
+	echo "/opt/ffmpeg-amlogic/lib" | sudo tee /etc/ld.so.conf.d/ffmpeg-amlogic.conf >/dev/null
+	sudo ldconfig
 	rm -rf /tmp/slate-ffmpeg
 	echo "installed /opt/ffmpeg-amlogic and axg-sound-card.conf"
 '
