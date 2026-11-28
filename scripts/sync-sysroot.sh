@@ -2,7 +2,7 @@
 set -euo pipefail
 
 target="${1:-odroid}"
-sysroot=".cache/sysroot-arm64"
+sysroot="${SYSROOT:-${ARM64_SYSROOT:-$HOME/.cache/arm64-sysroot}}"
 
 mkdir -p "$sysroot/usr/lib" "$sysroot/usr/include"
 ln -sfn usr/lib "$sysroot/lib"

@@ -1,15 +1,18 @@
 host := "odroid"
+sysroot := env_var_or_default("SYSROOT", env_var_or_default("ARM64_SYSROOT", home_directory() / ".cache/arm64-sysroot"))
+clay_dir := if arch() == "aarch64" { "vendor/clay/linux-arm64" } else { "vendor/clay/linux-amd64" }
+release_arch := if arch() == "aarch64" { "arm64" } else { "x64" }
 
 # list available recipes
 default:
 	@just --list
 
-# compile clay static library for host (linux_amd64) when missing or stale
+# compile clay static library for host when missing or stale
 clay:
-	@if [ ! -f vendor/clay/linux-amd64/clay.a ] || [ src/native/clay.c -nt vendor/clay/linux-amd64/clay.a ] || [ vendor/clay/clay.h -nt vendor/clay/linux-amd64/clay.a ]; then \
-		mkdir -p build vendor/clay/linux-amd64; \
-		cc -c src/native/clay.c -std=c11 -O2 -o build/clay-amd64.o; \
-		ar rcs vendor/clay/linux-amd64/clay.a build/clay-amd64.o; \
+	@if [ ! -f {{clay_dir}}/clay.a ] || [ src/native/clay.c -nt {{clay_dir}}/clay.a ] || [ vendor/clay/clay.h -nt {{clay_dir}}/clay.a ]; then \
+		mkdir -p build {{clay_dir}}; \
+		cc -c src/native/clay.c -std=c11 -O2 -o build/clay-host.o; \
+		ar rcs {{clay_dir}}/clay.a build/clay-host.o; \
 	fi
 
 # format odin source files
@@ -25,10 +28,23 @@ test: clay
 	mkdir -p build
 	odin test src -vet -out:build/slate-test
 
-# build slate for local linux_amd64
+# build slate for host linux
 build: clay
 	mkdir -p build
 	odin build src -vet -out:build/slate
+
+# build optimized host release binary (used by PKGBUILD)
+release: clay
+	mkdir -p build
+	odin build src -vet -o:speed -source-code-locations:filename -no-rpath -extra-linker-flags:"-s" -out:build/slate
+
+# build native release archive
+bundle: release
+	sh packaging/linux/bundle.sh build/release/slate-linux-{{release_arch}}.tar.zst
+
+check-packaging:
+	shellcheck packaging/linux/*.sh scripts/sync-sysroot.sh
+	shellcheck --shell=bash --exclude=SC2034,SC2154 packaging/aur/slate-bin/PKGBUILD.in packaging/aur/slate-git/PKGBUILD
 
 # preview slate in a window on this pc
 dev: build
@@ -42,22 +58,22 @@ sysroot-arm64 target=host:
 deps-arm64:
 	@if [ ! -f vendor/clay/linux-arm64/clay.a ] || [ src/native/clay.c -nt vendor/clay/linux-arm64/clay.a ] || [ vendor/clay/clay.h -nt vendor/clay/linux-arm64/clay.a ]; then \
 		mkdir -p build vendor/clay/linux-arm64; \
-		clang --target=aarch64-unknown-linux-gnu --sysroot=.cache/sysroot-arm64 -c src/native/clay.c -std=c11 -O2 -o build/clay-arm64.o; \
+		clang --target=aarch64-unknown-linux-gnu --sysroot={{quote(sysroot)}} -c src/native/clay.c -std=c11 -O2 -o build/clay-arm64.o; \
 		llvm-ar rcs vendor/clay/linux-arm64/clay.a build/clay-arm64.o; \
 	fi
-	@if [ ! -f .cache/sysroot-arm64/stb_truetype.a ]; then \
+	@if [ ! -f build/stb_truetype-arm64.a ]; then \
 		mkdir -p build; \
-		clang --target=aarch64-unknown-linux-gnu --sysroot=.cache/sysroot-arm64 -c "$(odin root)/vendor/stb/src/stb_truetype.c" -O2 -o build/stb_truetype-arm64.o; \
-		llvm-ar rcs .cache/sysroot-arm64/stb_truetype.a build/stb_truetype-arm64.o; \
+		clang --target=aarch64-unknown-linux-gnu --sysroot={{quote(sysroot)}} -c "$(odin root)/vendor/stb/src/stb_truetype.c" -O2 -o build/stb_truetype-arm64.o; \
+		llvm-ar rcs build/stb_truetype-arm64.a build/stb_truetype-arm64.o; \
 	fi
 
 # cross-compile slate for odroid (linux_arm64) on this pc
 build-odroid: deps-arm64
 	mkdir -p build
 	odin build src -vet -target:linux_arm64 -use-single-module -build-mode:obj -o:speed -out:build/slate-arm64.o
-	clang --target=aarch64-unknown-linux-gnu -fuse-ld=lld --sysroot=.cache/sysroot-arm64 \
-		build/slate-arm64.o vendor/clay/linux-arm64/clay.a .cache/sysroot-arm64/stb_truetype.a \
-		-L.cache/sysroot-arm64/usr/lib -lSDL3 -lSDL3_image -lm \
+	clang --target=aarch64-unknown-linux-gnu -fuse-ld=lld --sysroot={{quote(sysroot)}} \
+		build/slate-arm64.o vendor/clay/linux-arm64/clay.a build/stb_truetype-arm64.a \
+		-L{{quote(sysroot)}}/usr/lib -lSDL3 -lSDL3_image -lm \
 		-o build/slate-arm64
 
 # build and deploy slate binary to odroid
@@ -86,7 +102,7 @@ install-stack target=host:
 	ssh -t "{{target}}" 'sudo pacman -S --needed \
 		mesa labwc kanshi wlr-randr noto-fonts noto-fonts-cjk noto-fonts-emoji \
 		pipewire pipewire-alsa pipewire-pulse wireplumber \
-		sdl3 sdl3_image ffmpeg libass libnfs libjpeg-turbo'
+		sdl3 sdl3_image sdl3_ttf ffmpeg libass libnfs libjpeg-turbo'
 
 # deploy labwc, autologin, journald, and ucm2 configs to the odroid
 deploy-config target=host:

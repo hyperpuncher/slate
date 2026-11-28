@@ -6,7 +6,7 @@ work=".cache/ffmpeg"
 src="$work/FFmpeg-$rev"
 build_dir="$work/build"
 stage="$work/stage"
-sysroot="$(realpath .cache/sysroot-arm64)"
+sysroot="$(realpath -m "${SYSROOT:-${ARM64_SYSROOT:-$HOME/.cache/arm64-sysroot}}")"
 
 if [ ! -d "$sysroot/usr/lib/pkgconfig" ]; then
 	echo "error: sysroot missing pkgconfig; run 'just sysroot-arm64' first" >&2

@@ -1,0 +1,19 @@
+--- a/audio/decode/ad_spdif.c
++++ b/audio/decode/ad_spdif.c
+@@ -380,6 +380,16 @@
+     }
+     mp_set_av_packet(spdif_ctx->avpkt, mpkt, NULL);
+     spdif_ctx->avpkt->pts = spdif_ctx->avpkt->dts = 0;
++    // IEC 61937 DTS bursts require a core. After a seek the demuxer can
++    // deliver an orphan DTS-HD extension before the first complete frame.
++    if (spdif_ctx->codec_id == AV_CODEC_ID_DTS &&
++        spdif_ctx->avpkt->size >= 4 &&
++        AV_RB32(spdif_ctx->avpkt->data) == 0x64582025)
++    {
++        MP_VERBOSE(da, "Dropping DTS-HD extension without core.\n");
++        drop_packet = true;
++        goto done;
++    }
+     if (!spdif_ctx->lavf_ctx) {
+         // A fresh TrueHD spdif muxer needs a major sync to initialize its
+         // stream parameters, so wait for major sync before initializing.

@@ -1,0 +1,86 @@
+--- a/video/out/opengl/context_drm_egl.c
++++ b/video/out/opengl/context_drm_egl.c
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include <assert.h>
++#include <pthread.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <signal.h>
+@@ -416,6 +417,35 @@
+     dequeue_bo(ctx);
+ }
+ 
++typedef void (*mpv_xenon_overlay_cb)(void *user, int width, int height);
++
++static pthread_mutex_t xenon_osd_mutex = PTHREAD_MUTEX_INITIALIZER;
++static mpv_xenon_overlay_cb xenon_osd_cb;
++static void *xenon_osd_user;
++static struct vo *xenon_osd_vo;
++
++__attribute__((visibility("default")))
++void mpv_xenon_set_overlay_cb(mpv_xenon_overlay_cb cb, void *user);
++__attribute__((visibility("default")))
++void mpv_xenon_redraw(void);
++
++void mpv_xenon_set_overlay_cb(mpv_xenon_overlay_cb cb, void *user)
++{
++    pthread_mutex_lock(&xenon_osd_mutex);
++    xenon_osd_cb = cb;
++    xenon_osd_user = user;
++    pthread_mutex_unlock(&xenon_osd_mutex);
++}
++
++void mpv_xenon_redraw(void)
++{
++    pthread_mutex_lock(&xenon_osd_mutex);
++    struct vo *vo = xenon_osd_vo;
++    pthread_mutex_unlock(&xenon_osd_mutex);
++    if (vo)
++        vo_redraw(vo);
++}
++
+ static void drm_egl_swap_buffers(struct ra_ctx *ctx)
+ {
+     struct priv *p = ctx->priv;
+@@ -429,6 +459,13 @@
+     if (!drm->active)
+         return;
+ 
++    pthread_mutex_lock(&xenon_osd_mutex);
++    mpv_xenon_overlay_cb cb = xenon_osd_cb;
++    void *user = xenon_osd_user;
++    pthread_mutex_unlock(&xenon_osd_mutex);
++    if (cb && p->draw_surface_size.width > 0 && p->draw_surface_size.height > 0)
++        cb(user, p->draw_surface_size.width, p->draw_surface_size.height);
++
+     eglSwapBuffers(p->egl.display, p->egl.surface);
+ 
+     struct gbm_bo *new_bo = gbm_surface_lock_front_buffer(p->gbm.surface);
+@@ -459,6 +496,14 @@
+ static void drm_egl_uninit(struct ra_ctx *ctx)
+ {
+     struct priv *p = ctx->priv;
++    pthread_mutex_lock(&xenon_osd_mutex);
++    mpv_xenon_overlay_cb cb = xenon_osd_cb;
++    void *user = xenon_osd_user;
++    if (xenon_osd_vo == ctx->vo)
++        xenon_osd_vo = NULL;
++    pthread_mutex_unlock(&xenon_osd_mutex);
++    if (cb)
++        cb(user, 0, 0);
+     ra_gl_ctx_uninit(ctx);
+     vo_drm_uninit(ctx->vo);
+ 
+@@ -736,6 +781,10 @@
+     ra_add_native_resource(ctx->ra, "drm_params_v2", &p->drm_params);
+     ra_add_native_resource(ctx->ra, "drm_draw_surface_size", &p->draw_surface_size);
+ 
++    pthread_mutex_lock(&xenon_osd_mutex);
++    xenon_osd_vo = ctx->vo;
++    pthread_mutex_unlock(&xenon_osd_mutex);
++
+     return true;
+ 
+ err:

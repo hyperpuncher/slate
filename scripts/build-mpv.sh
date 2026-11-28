@@ -7,7 +7,7 @@ src="$work/mpv-$ver"
 build_dir="$work/build"
 ff_stage="$(realpath .cache/ffmpeg/stage)"
 ff_prefix="$ff_stage/opt/ffmpeg-amlogic"
-sysroot="$(realpath .cache/sysroot-arm64)"
+sysroot="$(realpath -m "${SYSROOT:-${ARM64_SYSROOT:-$HOME/.cache/arm64-sysroot}}")"
 
 if [ ! -d "$ff_prefix/lib/pkgconfig" ]; then
 	echo "error: staged ffmpeg-amlogic not found; run 'just build-ffmpeg' first" >&2
@@ -27,6 +27,9 @@ if [ ! -d "$src" ]; then
 	echo "extracting mpv ..."
 	tar -xzf "$tarball" -C "$work"
 	patch -d "$src" -p1 -s --batch < config/patches/mpv-v4l2request.patch
+	patch -d "$src" -p1 -s --batch < config/patches/mpv-dts-hd-resume.patch
+	patch -d "$src" -p1 -s --batch < config/patches/mpv-meson-linear-osd.patch
+	patch -d "$src" -p1 -s --batch < config/patches/mpv-gpu-osd.patch
 fi
 
 # Patch staged ffmpeg .pc files' prefix copy in .cache/mpv/pc so pkg-config resolves to staged path
