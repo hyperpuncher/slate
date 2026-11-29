@@ -26,7 +26,7 @@ pkgver() {
 
 build() {
 	cd "$srcdir/slate" || return 1
-	just release
+	just build linux release
 }
 
 package() {
