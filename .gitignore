@@ -1,4 +1,4 @@
 build/
-vendor/clay/linux-amd64/clay.a
+vendor/clay/linux/clay.a
 vendor/clay/linux-arm64/clay.a
 .cache/

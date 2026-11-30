@@ -1,8 +1,9 @@
 host := "odroid"
 sysroot := env_var_or_default("SYSROOT", env_var_or_default("ARM64_SYSROOT", home_directory() / ".cache/arm64-sysroot"))
-clay_dir := if arch() == "aarch64" { "vendor/clay/linux-arm64" } else { "vendor/clay/linux-amd64" }
+clay_dir := if arch() == "aarch64" { "vendor/clay/linux-arm64" } else { "vendor/clay/linux" }
 linux_arch := if arch() == "aarch64" { "arm64" } else { "amd64" }
 release_arch := if arch() == "aarch64" { "arm64" } else { "x64" }
+vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs"
 
 # list available recipes
 default:
@@ -16,18 +17,19 @@ clay:
 		ar rcs {{clay_dir}}/clay.a build/clay-host.o; \
 	fi
 
-# format odin source files
+# format odin and shell source files
 fmt:
 	odinfmt src -w
+	shfmt -w scripts packaging
 
 # type-check slate
 check:
-	odin check src -vet
+	odin check src {{vet_flags}} -vet-packages=main
 
 # run unit tests
 test: clay
 	mkdir -p build
-	odin test src -vet -out:build/slate-test
+	odin test src {{vet_flags}} -vet-packages=main -out:build/slate-test -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true
 
 # Build an artifact without accessing a device.
 build platform="linux" profile="dev":

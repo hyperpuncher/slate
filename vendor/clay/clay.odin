@@ -8,7 +8,7 @@ when ODIN_OS == .Windows {
 	when ODIN_ARCH == .arm64 {
 		foreign import Clay "linux-arm64/clay.a"
 	} else {
-		foreign import Clay "linux-amd64/clay.a"
+		foreign import Clay "linux/clay.a"
 	}
 } else when ODIN_OS == .Darwin {
 	when ODIN_ARCH == .arm64 {
