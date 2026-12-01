@@ -8,7 +8,7 @@ claim_cec() {
 
 hdmi_on() {
 	rm -f /tmp/slate-standby
-	wlr-randr --output HDMI-A-1 --on >/dev/null 2>&1 || true
+	wlr-randr --output HDMI-A-1 --on --scale 2 >/dev/null 2>&1 || true
 }
 
 hdmi_off() {

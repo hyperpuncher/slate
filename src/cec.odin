@@ -81,7 +81,6 @@ cec_send_avr :: proc(extra: ..string) {
 cec_toggle_standby :: proc() {
 	if os.exists(CEC_STANDBY_FLAG) {
 		_ = os.remove(CEC_STANDBY_FLAG)
-		run_quiet({"wlr-randr", "--output", "HDMI-A-1", "--on"})
 		run_quiet(
 			{
 				"cec-ctl",
@@ -93,6 +92,7 @@ cec_toggle_standby :: proc() {
 				"phys-addr=2.1.0.0",
 			},
 		)
+		run_quiet({"wlr-randr", "--output", "HDMI-A-1", "--on", "--scale", "2"})
 	} else {
 		_ = os.write_entire_file(CEC_STANDBY_FLAG, "")
 		run_quiet({"pkill", "-TERM", "-x", "xenon"})

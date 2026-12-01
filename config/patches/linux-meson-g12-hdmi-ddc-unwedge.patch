@@ -1,0 +1,36 @@
+--- a/arch/arm64/boot/dts/amlogic/meson-g12-common.dtsi
++++ b/arch/arm64/boot/dts/amlogic/meson-g12-common.dtsi
+@@ -393,6 +393,21 @@
+ 						};
+ 					};
+ 
++					hdmitx_ddc_unwedge_pins: hdmitx-ddc-unwedge {
++						mux-0 {
++							groups = "GPIOH_0";
++							function = "gpio_periphs";
++							output-low;
++						};
++
++						mux-1 {
++							groups = "hdmitx_sck";
++							function = "hdmitx";
++							bias-disable;
++							drive-strength-microamp = <4000>;
++						};
++					};
++
+ 					hdmitx_hpd_pins: hdmitx_hpd {
+ 						mux {
+ 							groups = "hdmitx_hpd_in";
+--- a/arch/arm64/boot/dts/amlogic/meson-g12b-odroid.dtsi
++++ b/arch/arm64/boot/dts/amlogic/meson-g12b-odroid.dtsi
+@@ -296,7 +296,8 @@
+ &hdmi_tx {
+ 	status = "okay";
+ 	pinctrl-0 = <&hdmitx_hpd_pins>, <&hdmitx_ddc_pins>;
+-	pinctrl-names = "default";
++	pinctrl-1 = <&hdmitx_hpd_pins>, <&hdmitx_ddc_unwedge_pins>;
++	pinctrl-names = "default", "unwedge";
+ 	hdmi-supply = <&vcc_5v>;
+ };
+ 
