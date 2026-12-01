@@ -24,6 +24,8 @@ Cached_Text :: struct {
 
 Text_Renderer :: struct {
 	font:     stbtt.fontinfo,
+	ascent:   c.int,
+	descent:  c.int,
 	renderer: ^sdl.Renderer,
 	scale:    f32,
 	cache:    map[Text_Key]Cached_Text,
@@ -36,6 +38,8 @@ text_init :: proc(tr: ^Text_Renderer, renderer: ^sdl.Renderer, scale: f32) -> bo
 	if !stbtt.InitFont(&tr.font, raw_data(FONT_BYTES), 0) {
 		return false
 	}
+	line_gap: c.int
+	stbtt.GetFontVMetrics(&tr.font, &tr.ascent, &tr.descent, &line_gap)
 	return true
 }
 
@@ -54,6 +58,12 @@ text_clear_cache :: proc(tr: ^Text_Renderer) {
 	clear(&tr.cache)
 }
 
+text_trim_cache :: proc(tr: ^Text_Renderer) {
+	if len(tr.cache) >= TEXT_CACHE_MAX {
+		text_clear_cache(tr)
+	}
+}
+
 text_set_scale :: proc(tr: ^Text_Renderer, scale: f32) -> bool {
 	clamped := max(scale, 1.0)
 	if math.abs(tr.scale - clamped) > 0.01 {
@@ -69,9 +79,7 @@ text_measure_px :: proc(tr: ^Text_Renderer, text: string, px_height: f32) -> (w:
 		return 0, px_height
 	}
 	sf := stbtt.ScaleForPixelHeight(&tr.font, px_height)
-	ascent, descent, line_gap: c.int
-	stbtt.GetFontVMetrics(&tr.font, &ascent, &descent, &line_gap)
-	line_h := f32(ascent - descent) * sf
+	line_h := f32(tr.ascent - tr.descent) * sf
 
 	pen_x: f32 = 0
 	prev: rune = 0
@@ -121,15 +129,9 @@ text_get_or_create :: proc(
 	if cached, ok := tr.cache[key]; ok {
 		return cached, true
 	}
-	if len(tr.cache) >= TEXT_CACHE_MAX {
-		text_clear_cache(tr)
-	}
-
 	sf := stbtt.ScaleForPixelHeight(&tr.font, f32(px_height))
-	ascent, descent, line_gap: c.int
-	stbtt.GetFontVMetrics(&tr.font, &ascent, &descent, &line_gap)
-	baseline := i32(math.round(f32(ascent) * sf))
-	tex_h := max(i32(math.ceil(f32(ascent - descent) * sf)) + 2, 1)
+	baseline := i32(math.round(f32(tr.ascent) * sf))
+	tex_h := max(i32(math.ceil(f32(tr.ascent - tr.descent) * sf)) + 2, 1)
 
 	pw, _ := text_measure_px(tr, text, f32(px_height))
 	tex_w := max(i32(math.ceil(pw)) + 2, 1)
