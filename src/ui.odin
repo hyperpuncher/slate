@@ -79,30 +79,26 @@ ui_set_toast :: proc(st: ^UI_State, msg: string, now_ms: u64) {
 	st.toast_until = now_ms + 3000
 }
 
-ui_move_left :: proc(st: ^UI_State) {
+@(private = "file")
+ui_move_horizontal :: proc(st: ^UI_State, delta: int) {
 	switch st.modal {
 	case .None:
 		if st.row == .Apps {
-			st.app_index = (st.app_index + len(APPS) - 1) % len(APPS)
+			st.app_index = (st.app_index + delta + len(APPS)) % len(APPS)
 		} else {
-			st.system_index = (st.system_index + len(System_Action) - 1) % len(System_Action)
+			st.system_index = (st.system_index + delta + len(System_Action)) % len(System_Action)
 		}
 	case .Confirm_Reboot, .Confirm_Power_Off:
 		st.confirm_yes = !st.confirm_yes
 	}
 }
 
+ui_move_left :: proc(st: ^UI_State) {
+	ui_move_horizontal(st, -1)
+}
+
 ui_move_right :: proc(st: ^UI_State) {
-	switch st.modal {
-	case .None:
-		if st.row == .Apps {
-			st.app_index = (st.app_index + 1) % len(APPS)
-		} else {
-			st.system_index = (st.system_index + 1) % len(System_Action)
-		}
-	case .Confirm_Reboot, .Confirm_Power_Off:
-		st.confirm_yes = !st.confirm_yes
-	}
+	ui_move_horizontal(st, 1)
 }
 
 ui_move_up :: proc(st: ^UI_State) {
@@ -208,6 +204,20 @@ ui_pointer_update :: proc(st: ^UI_State, clicked: bool) -> (action: UI_Action, c
 	return .None, changed
 }
 
+ui_scale :: proc(win_h: f32) -> f32 {
+	return clamp(win_h / 1080.0, 0.55, 2.0)
+}
+
+@(private = "file")
+px :: proc(v, s: f32) -> f32 {
+	return v * s
+}
+
+@(private = "file")
+u16px :: proc(v, s: f32) -> u16 {
+	return u16(max(v * s, 1.0))
+}
+
 build_layout :: proc(
 	st: ^UI_State,
 	clk: ^Clock_Text,
@@ -220,10 +230,7 @@ build_layout :: proc(
 	clay.SetLayoutDimensions({win_w, win_h})
 	clay.BeginLayout()
 
-	// Scale UI smoothly relative to 1080p reference height
-	s := clamp(win_h / 1080.0, 0.55, 2.0)
-	px :: proc(v: f32, s: f32) -> f32 {return v * s}
-	u16px :: proc(v: f32, s: f32) -> u16 {return u16(max(v * s, 1.0))}
+	s := ui_scale(win_h)
 
 	time_str := string(clk.time_buf[:clk.time_len])
 	date_str := string(clk.date_buf[:clk.date_len])
@@ -309,10 +316,7 @@ build_layout :: proc(
 							padding = clay.PaddingAll(u16px(8, s)),
 						},
 						cornerRadius = clay.CornerRadiusAll(px(36, s)),
-						border = {
-							color = ring_col,
-							width = {left = ring_w, right = ring_w, top = ring_w, bottom = ring_w},
-						},
+						border = {color = ring_col, width = clay.BorderOutside(ring_w)},
 					},
 					) {
 						if app_icons[i] != nil {
@@ -341,7 +345,7 @@ build_layout :: proc(
 								},
 								backgroundColor = focused ? COLOR_SURFACE_FOCUS : COLOR_SURFACE,
 								cornerRadius = clay.CornerRadiusAll(px(28, s)),
-								border = {color = COLOR_BORDER, width = {1, 1, 1, 1, 0}},
+								border = {color = COLOR_BORDER, width = clay.BorderOutside(1)},
 							},
 							) {
 								clay.TextDynamic(
@@ -399,15 +403,7 @@ build_layout :: proc(
 					},
 					backgroundColor = bg,
 					cornerRadius = clay.CornerRadiusAll(px(16, s)),
-					border = {
-						color = border_col,
-						width = {
-							left = border_w,
-							right = border_w,
-							top = border_w,
-							bottom = border_w,
-						},
-					},
+					border = {color = border_col, width = clay.BorderOutside(border_w)},
 				},
 				) {
 					if sys_icons[kind] != nil {
@@ -467,7 +463,7 @@ build_layout :: proc(
 				},
 				backgroundColor = COLOR_SURFACE_FOCUS,
 				cornerRadius = clay.CornerRadiusAll(px(12, s)),
-				border = {color = COLOR_BORDER, width = {1, 1, 1, 1, 0}},
+				border = {color = COLOR_BORDER, width = clay.BorderOutside(1)},
 			},
 			) {
 				clay.TextDynamic(toast_str, {fontSize = u16px(20, s), textColor = COLOR_TEXT})
@@ -497,11 +493,32 @@ build_layout :: proc(
 	return clay.EndLayout(dt)
 }
 
+@(private = "file")
+build_confirm_button :: proc(id: clay.ElementId, label: string, focused: bool, s: f32) {
+	bw := focused ? u16px(2, s) : u16px(1, s)
+	if clay.UI(id)(
+	{
+		layout = {
+			sizing = {width = clay.SizingFixed(px(160, s)), height = clay.SizingFixed(px(54, s))},
+			childAlignment = {x = .Center, y = .Center},
+		},
+		backgroundColor = focused ? COLOR_SURFACE_FOCUS : COLOR_SURFACE,
+		cornerRadius = clay.CornerRadiusAll(px(12, s)),
+		border = {
+			color = focused ? COLOR_BORDER_FOCUS : COLOR_BORDER,
+			width = clay.BorderOutside(bw),
+		},
+	},
+	) {
+		clay.TextDynamic(
+			label,
+			{fontSize = u16px(22, s), textColor = focused ? COLOR_TEXT : COLOR_TEXT_MUTED},
+		)
+	}
+}
+
 @(private)
 build_confirm_modal :: proc(st: ^UI_State, s: f32) {
-	px :: proc(v: f32, s: f32) -> f32 {return v * s}
-	u16px :: proc(v: f32, s: f32) -> u16 {return u16(max(v * s, 1.0))}
-
 	is_poweroff := st.modal == .Confirm_Power_Off
 	title := is_poweroff ? "power off?" : "reboot?"
 	confirm_lbl := is_poweroff ? "power off" : "reboot"
@@ -517,7 +534,7 @@ build_confirm_modal :: proc(st: ^UI_State, s: f32) {
 		},
 		backgroundColor = COLOR_MODAL_BG,
 		cornerRadius = clay.CornerRadiusAll(px(22, s)),
-		border = {color = COLOR_BORDER, width = {1, 1, 1, 1, 0}},
+		border = {color = COLOR_BORDER, width = clay.BorderOutside(1)},
 	},
 	) {
 		clay.TextDynamic(title, {fontSize = u16px(32, s), textColor = COLOR_TEXT})
@@ -525,61 +542,8 @@ build_confirm_modal :: proc(st: ^UI_State, s: f32) {
 		if clay.UI(clay.ID("confirm-row"))(
 		{layout = {layoutDirection = .LeftToRight, childGap = u16px(16, s)}},
 		) {
-			cancel_focused := !st.confirm_yes
-			cbw := cancel_focused ? u16px(2, s) : u16px(1, s)
-			if clay.UI(clay.ID("confirm-cancel"))(
-			{
-				layout = {
-					sizing = {
-						width = clay.SizingFixed(px(160, s)),
-						height = clay.SizingFixed(px(54, s)),
-					},
-					childAlignment = {x = .Center, y = .Center},
-				},
-				backgroundColor = cancel_focused ? COLOR_SURFACE_FOCUS : COLOR_SURFACE,
-				cornerRadius = clay.CornerRadiusAll(px(12, s)),
-				border = {
-					color = cancel_focused ? COLOR_BORDER_FOCUS : COLOR_BORDER,
-					width = {cbw, cbw, cbw, cbw, 0},
-				},
-			},
-			) {
-				clay.Text(
-					"cancel",
-					{
-						fontSize = u16px(22, s),
-						textColor = cancel_focused ? COLOR_TEXT : COLOR_TEXT_MUTED,
-					},
-				)
-			}
-
-			ok_focused := st.confirm_yes
-			obw := ok_focused ? u16px(2, s) : u16px(1, s)
-			if clay.UI(clay.ID("confirm-ok"))(
-			{
-				layout = {
-					sizing = {
-						width = clay.SizingFixed(px(160, s)),
-						height = clay.SizingFixed(px(54, s)),
-					},
-					childAlignment = {x = .Center, y = .Center},
-				},
-				backgroundColor = ok_focused ? COLOR_SURFACE_FOCUS : COLOR_SURFACE,
-				cornerRadius = clay.CornerRadiusAll(px(12, s)),
-				border = {
-					color = ok_focused ? COLOR_BORDER_FOCUS : COLOR_BORDER,
-					width = {obw, obw, obw, obw, 0},
-				},
-			},
-			) {
-				clay.TextDynamic(
-					confirm_lbl,
-					{
-						fontSize = u16px(22, s),
-						textColor = ok_focused ? COLOR_TEXT : COLOR_TEXT_MUTED,
-					},
-				)
-			}
+			build_confirm_button(clay.ID("confirm-cancel"), "cancel", !st.confirm_yes, s)
+			build_confirm_button(clay.ID("confirm-ok"), confirm_lbl, st.confirm_yes, s)
 		}
 	}
 }
