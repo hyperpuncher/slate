@@ -2,3 +2,4 @@ build/
 vendor/clay/linux/clay.a
 vendor/clay/linux-arm64/clay.a
 .cache/
+/.agents/skills
