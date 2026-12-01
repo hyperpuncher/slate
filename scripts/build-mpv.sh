@@ -26,21 +26,21 @@ fi
 if [ ! -d "$src" ]; then
 	echo "extracting mpv ..."
 	tar -xzf "$tarball" -C "$work"
-	patch -d "$src" -p1 -s --batch < config/patches/mpv-v4l2request.patch
-	patch -d "$src" -p1 -s --batch < config/patches/mpv-dts-hd-resume.patch
-	patch -d "$src" -p1 -s --batch < config/patches/mpv-meson-linear-osd.patch
-	patch -d "$src" -p1 -s --batch < config/patches/mpv-gpu-osd.patch
+	patch -d "$src" -p1 -s --batch <config/patches/mpv-v4l2request.patch
+	patch -d "$src" -p1 -s --batch <config/patches/mpv-dts-hd-resume.patch
+	patch -d "$src" -p1 -s --batch <config/patches/mpv-meson-linear-osd.patch
+	patch -d "$src" -p1 -s --batch <config/patches/mpv-gpu-osd.patch
 fi
 
 # Patch staged ffmpeg .pc files' prefix copy in .cache/mpv/pc so pkg-config resolves to staged path
 pc_dir="$(realpath "$work")/pc"
 rm -rf "$pc_dir" && mkdir -p "$pc_dir"
 for pc in "$ff_prefix"/lib/pkgconfig/*.pc; do
-	sed "s|^prefix=/opt/ffmpeg-amlogic|prefix=$ff_prefix|" "$pc" > "$pc_dir/$(basename "$pc")"
+	sed "s|^prefix=/opt/ffmpeg-amlogic|prefix=$ff_prefix|" "$pc" >"$pc_dir/$(basename "$pc")"
 done
 
 pkgcfg="$(realpath "$work")/pkg-config-arm64"
-cat > "$pkgcfg" <<EOF
+cat >"$pkgcfg" <<EOF
 #!/bin/sh
 export PKG_CONFIG_SYSROOT_DIR="$sysroot"
 export PKG_CONFIG_LIBDIR="$pc_dir:$sysroot/usr/lib/pkgconfig:$sysroot/usr/share/pkgconfig"
@@ -54,7 +54,7 @@ EOF
 chmod +x "$pkgcfg"
 
 cross_file="$(realpath "$work")/cross-arm64.ini"
-cat > "$cross_file" <<EOF
+cat >"$cross_file" <<EOF
 [binaries]
 c = 'clang'
 cpp = 'clang++'

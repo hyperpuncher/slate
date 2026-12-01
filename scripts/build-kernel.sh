@@ -40,10 +40,10 @@ if [ ! -f "$src/.patched" ]; then
 	tar -xf "$tarball" -C "$work"
 	echo "applying LibreELEC Amlogic patches ..."
 	for p in "$le_src"/projects/Amlogic/patches/linux/amlogic-*.patch; do
-		patch -d "$src" -p1 -s --batch < "$p"
+		patch -d "$src" -p1 -s --batch <"$p"
 	done
 	for p in config/patches/linux-*.patch; do
-		[ -f "$p" ] && patch -d "$src" -p1 -s --batch < "$p"
+		[ -f "$p" ] && patch -d "$src" -p1 -s --batch <"$p"
 	done
 	touch "$src/.patched"
 fi

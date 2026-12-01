@@ -29,7 +29,7 @@ fi
 
 # Wrapper script so FFmpeg's configure calls pkg-config against the arm64 sysroot
 pkgcfg="$work/pkg-config-arm64"
-cat > "$pkgcfg" <<EOF
+cat >"$pkgcfg" <<EOF
 #!/bin/sh
 export PKG_CONFIG_SYSROOT_DIR="$sysroot"
 export PKG_CONFIG_LIBDIR="$sysroot/usr/lib/pkgconfig:$sysroot/usr/share/pkgconfig"
