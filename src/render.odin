@@ -164,6 +164,22 @@ load_app_icon :: proc(
 	return nil
 }
 
+load_app_icons :: proc(renderer: ^sdl.Renderer, icons: ^[len(APPS)]^sdl.Texture, svg_size: c.int) {
+	destroy_app_icons(icons)
+	for app, i in APPS {
+		icons[i] = load_app_icon(renderer, app.icon, svg_size)
+	}
+}
+
+destroy_app_icons :: proc(icons: ^[len(APPS)]^sdl.Texture) {
+	for &tex in icons {
+		if tex != nil {
+			sdl.DestroyTexture(tex)
+			tex = nil
+		}
+	}
+}
+
 clay_color_to_fcolor :: proc(col: clay.Color) -> sdl.FColor {
 	return {col[0] / 255.0, col[1] / 255.0, col[2] / 255.0, col[3] / 255.0}
 }

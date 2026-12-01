@@ -94,14 +94,8 @@ main :: proc() {
 	defer text_destroy(&tr)
 
 	app_icons: [len(APPS)]^sdl.Texture
-	for app, i in APPS {
-		app_icons[i] = load_app_icon(renderer, app.icon, 256)
-	}
-	defer for tex in app_icons {
-		if tex != nil {
-			sdl.DestroyTexture(tex)
-		}
-	}
+	app_icon_px: c.int = 0
+	defer destroy_app_icons(&app_icons)
 
 	sys_icons: [System_Action]^sdl.Texture
 	sys_icon_px: c.int = 0
@@ -140,9 +134,11 @@ main :: proc() {
 
 		// Update clock when minute changes
 		next_clk := clock_now()
-		if next_clk.minute != clk.minute {
+		if next_clk.minute_stamp != clk.minute_stamp {
 			clk = next_clk
 			needs_redraw = true
+		} else {
+			clk.ms_to_next_min = next_clk.ms_to_next_min
 		}
 
 		// Expire toast
@@ -159,7 +155,9 @@ main :: proc() {
 			needs_redraw = true
 		}
 
-		if needs_redraw && !still_running {
+		win_flags := sdl.GetWindowFlags(window)
+		visible := (win_flags & {.HIDDEN, .MINIMIZED, .OCCLUDED}) == {}
+		if needs_redraw && !still_running && visible {
 			win_w, win_h: c.int
 			sdl.GetWindowSize(window, &win_w, &win_h)
 			new_scale := sdl.GetWindowPixelDensity(window)
@@ -169,7 +167,12 @@ main :: proc() {
 				}
 				scale = new_scale
 			}
-			ui_s := clamp(f32(win_h) / 1080.0, 0.55, 2.0)
+			ui_s := ui_scale(f32(win_h))
+			want_app_icon_px := c.int(max(math.round(140.0 * ui_s * scale), 64.0))
+			if want_app_icon_px != app_icon_px {
+				load_app_icons(renderer, &app_icons, want_app_icon_px)
+				app_icon_px = want_app_icon_px
+			}
 			want_icon_px := c.int(max(math.round(24.0 * ui_s * scale), 16.0))
 			if want_icon_px != sys_icon_px {
 				load_system_icons(renderer, &sys_icons, want_icon_px)
@@ -193,13 +196,23 @@ main :: proc() {
 			sdl.RenderClear(renderer)
 			render_clay_commands(renderer, &tr, &cmds, scale)
 			sdl.RenderPresent(renderer)
+			text_trim_cache(&tr)
 			needs_redraw = false
 		}
 
-		// Compute idle-friendly wait timeout
-		timeout_ms: i32 = 5000
-		if still_running || cursor_visible || st.toast_len > 0 {
-			timeout_ms = 250
+		// Compute exact wait timeout from nearest future deadline
+		timeout_ms := clk.ms_to_next_min
+		if still_running {
+			timeout_ms = min(timeout_ms, 250)
+		}
+		if cursor_visible {
+			rem :=
+				cursor_last_move + CURSOR_IDLE_MS > now_ms ? i32(cursor_last_move + CURSOR_IDLE_MS - now_ms) : 1
+			timeout_ms = min(timeout_ms, rem)
+		}
+		if st.toast_len > 0 {
+			rem := st.toast_until > now_ms ? i32(st.toast_until - now_ms) : 1
+			timeout_ms = min(timeout_ms, rem)
 		}
 
 		ev: sdl.Event
