@@ -25,6 +25,9 @@ execute_action :: proc(st: ^UI_State, action: UI_Action, child: ^os.Process, now
 	switch action {
 	case .None:
 	case .Launch_App:
+		if child.pid > 0 {
+			return
+		}
 		app := APPS[st.app_index]
 		p, ok := spawn_command({app.cmd})
 		if !ok {
@@ -230,6 +233,8 @@ main :: proc() {
 			case .WINDOW_RESIZED,
 			     .WINDOW_PIXEL_SIZE_CHANGED,
 			     .WINDOW_EXPOSED,
+			     .WINDOW_SHOWN,
+			     .WINDOW_RESTORED,
 			     .WINDOW_FOCUS_GAINED:
 				needs_redraw = true
 
@@ -260,17 +265,21 @@ main :: proc() {
 					ui_move_down(&st)
 					needs_redraw = true
 				case sdl.K_RETURN, sdl.K_KP_ENTER, sdl.K_SPACE:
-					action = ui_activate(&st)
-					needs_redraw = true
-				case sdl.K_ESCAPE, sdl.K_BACKSPACE:
-					if st.modal != .None {
-						ui_back(&st)
+					if !ev.key.repeat {
+						action = ui_activate(&st)
 						needs_redraw = true
-					} else if windowed && key == sdl.K_ESCAPE {
-						running = false
+					}
+				case sdl.K_ESCAPE, sdl.K_BACKSPACE:
+					if !ev.key.repeat {
+						if st.modal != .None {
+							ui_back(&st)
+							needs_redraw = true
+						} else if windowed && key == sdl.K_ESCAPE {
+							running = false
+						}
 					}
 				case sdl.K_Q:
-					if windowed {
+					if !ev.key.repeat && windowed {
 						running = false
 					}
 				}
