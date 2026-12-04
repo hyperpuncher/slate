@@ -82,15 +82,16 @@ text_measure_px :: proc(tr: ^Text_Renderer, text: string, px_height: f32) -> (w:
 	line_h := f32(tr.ascent - tr.descent) * sf
 
 	pen_x: f32 = 0
-	prev: rune = 0
+	prev_glyph: c.int = -1
 	for r in text {
-		if prev != 0 {
-			pen_x += f32(stbtt.GetCodepointKernAdvance(&tr.font, prev, r)) * sf
+		glyph := stbtt.FindGlyphIndex(&tr.font, r)
+		if prev_glyph >= 0 {
+			pen_x += f32(stbtt.GetGlyphKernAdvance(&tr.font, prev_glyph, glyph)) * sf
 		}
 		adv, lsb: c.int
-		stbtt.GetCodepointHMetrics(&tr.font, r, &adv, &lsb)
+		stbtt.GetGlyphHMetrics(&tr.font, glyph, &adv, &lsb)
 		pen_x += f32(adv) * sf
-		prev = r
+		prev_glyph = glyph
 	}
 	return math.ceil(pen_x), math.ceil(line_h)
 }
@@ -136,21 +137,26 @@ text_get_or_create :: proc(
 	pw, _ := text_measure_px(tr, text, f32(px_height))
 	tex_w := max(i32(math.ceil(pw)) + 2, 1)
 
-	alpha_buf := make([]u8, int(tex_w) * int(tex_h), context.temp_allocator)
+	rgba := make([]u8, int(tex_w) * int(tex_h) * 4, context.temp_allocator)
+	glyph_buf: []u8
 
 	pen_x: f32 = 1.0
-	prev: rune = 0
+	prev_glyph: c.int = -1
 	for r in text {
-		if prev != 0 {
-			pen_x += f32(stbtt.GetCodepointKernAdvance(&tr.font, prev, r)) * sf
+		glyph := stbtt.FindGlyphIndex(&tr.font, r)
+		if prev_glyph >= 0 {
+			pen_x += f32(stbtt.GetGlyphKernAdvance(&tr.font, prev_glyph, glyph)) * sf
 		}
 		x0, y0, x1, y1: c.int
-		stbtt.GetCodepointBitmapBox(&tr.font, r, sf, sf, &x0, &y0, &x1, &y1)
+		stbtt.GetGlyphBitmapBox(&tr.font, glyph, sf, sf, &x0, &y0, &x1, &y1)
 		gw := x1 - x0
 		gh := y1 - y0
 		if gw > 0 && gh > 0 {
-			glyph_buf := make([]u8, int(gw) * int(gh), context.temp_allocator)
-			stbtt.MakeCodepointBitmap(&tr.font, raw_data(glyph_buf), gw, gh, gw, sf, sf, r)
+			need := int(gw) * int(gh)
+			if len(glyph_buf) < need {
+				glyph_buf = make([]u8, need, context.temp_allocator)
+			}
+			stbtt.MakeGlyphBitmap(&tr.font, raw_data(glyph_buf), gw, gh, gw, sf, sf, glyph)
 			dst_x0 := i32(math.round(pen_x)) + i32(x0)
 			dst_y0 := baseline + i32(y0)
 			for gy in 0 ..< gh {
@@ -164,26 +170,20 @@ text_get_or_create :: proc(
 						continue
 					}
 					src_a := glyph_buf[int(gy) * int(gw) + int(gx)]
-					idx := int(dy) * int(tex_w) + int(dx)
-					if src_a > alpha_buf[idx] {
-						alpha_buf[idx] = src_a
+					base := (int(dy) * int(tex_w) + int(dx)) * 4
+					if src_a > rgba[base + 3] {
+						rgba[base + 0] = 255
+						rgba[base + 1] = 255
+						rgba[base + 2] = 255
+						rgba[base + 3] = src_a
 					}
 				}
 			}
 		}
 		adv, lsb: c.int
-		stbtt.GetCodepointHMetrics(&tr.font, r, &adv, &lsb)
+		stbtt.GetGlyphHMetrics(&tr.font, glyph, &adv, &lsb)
 		pen_x += f32(adv) * sf
-		prev = r
-	}
-
-	rgba := make([]u8, int(tex_w) * int(tex_h) * 4, context.temp_allocator)
-	for i in 0 ..< len(alpha_buf) {
-		a := alpha_buf[i]
-		rgba[i * 4 + 0] = 255
-		rgba[i * 4 + 1] = 255
-		rgba[i * 4 + 2] = 255
-		rgba[i * 4 + 3] = a
+		prev_glyph = glyph
 	}
 
 	tex := sdl.CreateTexture(tr.renderer, .ABGR8888, .STATIC, c.int(tex_w), c.int(tex_h))
