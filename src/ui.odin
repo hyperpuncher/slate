@@ -6,7 +6,6 @@ import sdl "vendor:sdl3"
 
 // OLED pure black + strictly neutral grayscale palette
 COLOR_BG :: clay.Color{0, 0, 0, 255}
-COLOR_TRANSPARENT :: clay.Color{0, 0, 0, 0}
 COLOR_SURFACE :: clay.Color{18, 18, 18, 255}
 COLOR_SURFACE_FOCUS :: clay.Color{30, 30, 30, 255}
 COLOR_BORDER :: clay.Color{42, 42, 42, 255}
@@ -15,6 +14,10 @@ COLOR_TEXT :: clay.Color{245, 245, 245, 255}
 COLOR_TEXT_MUTED :: clay.Color{140, 140, 140, 255}
 COLOR_MODAL_SCRIM :: clay.Color{0, 0, 0, 210}
 COLOR_MODAL_BG :: clay.Color{18, 18, 18, 255}
+
+APP_ICON_SIZE :: f32(128)
+APP_ICON_FOCUSED_SIZE :: f32(188)
+APP_SCALE_ANIM_MS :: u64(140)
 
 // Static tint targets for Clay image userData (must outlive layout pass)
 @(rodata)
@@ -62,21 +65,80 @@ UI_Action :: enum {
 	Power_Off,
 }
 
+App_Focus_Anim :: struct {
+	from:     f32,
+	to:       f32,
+	start_ms: u64,
+}
+
 UI_State :: struct {
-	row:          Focus_Row,
-	app_index:    int,
-	system_index: int,
-	modal:        Modal_Kind,
-	confirm_yes:  bool,
-	toast_buf:    [96]u8,
-	toast_len:    int,
-	toast_until:  u64,
+	row:           Focus_Row,
+	app_index:     int,
+	system_index:  int,
+	modal:         Modal_Kind,
+	confirm_yes:   bool,
+	toast_buf:     [96]u8,
+	toast_len:     int,
+	toast_until:   u64,
+	app_anim_init: bool,
+	app_anim:      [len(APPS)]App_Focus_Anim,
 }
 
 ui_set_toast :: proc(st: ^UI_State, msg: string, now_ms: u64) {
 	s := fmt.bprintf(st.toast_buf[:], "%s", msg)
 	st.toast_len = len(s)
 	st.toast_until = now_ms + 3000
+}
+
+@(private = "file")
+ease_out_cubic :: proc(t: f32) -> f32 {
+	inv := 1.0 - clamp(t, 0.0, 1.0)
+	return 1.0 - inv * inv * inv
+}
+
+app_anim_value :: proc(anim: App_Focus_Anim, now_ms: u64) -> f32 {
+	if anim.from == anim.to || now_ms >= anim.start_ms + APP_SCALE_ANIM_MS {
+		return anim.to
+	}
+	if now_ms <= anim.start_ms {
+		return anim.from
+	}
+	t := f32(now_ms - anim.start_ms) / f32(APP_SCALE_ANIM_MS)
+	return anim.from + (anim.to - anim.from) * ease_out_cubic(t)
+}
+
+@(private = "file")
+is_app_focused :: proc(st: ^UI_State, i: int) -> bool {
+	return st.modal == .None && st.row == .Apps && st.app_index == i
+}
+
+ui_sync_focus_anim :: proc(st: ^UI_State, now_ms: u64) -> bool {
+	animating := false
+	for i in 0 ..< len(APPS) {
+		tgt := is_app_focused(st, i) ? f32(1.0) : f32(0.0)
+		if !st.app_anim_init {
+			st.app_anim[i] = {
+				from     = tgt,
+				to       = tgt,
+				start_ms = now_ms,
+			}
+			continue
+		}
+		cur := app_anim_value(st.app_anim[i], now_ms)
+		if tgt != st.app_anim[i].to {
+			st.app_anim[i] = {
+				from     = cur,
+				to       = tgt,
+				start_ms = now_ms,
+			}
+		}
+		if st.app_anim[i].from != st.app_anim[i].to &&
+		   now_ms < st.app_anim[i].start_ms + APP_SCALE_ANIM_MS {
+			animating = true
+		}
+	}
+	st.app_anim_init = true
+	return animating
 }
 
 @(private = "file")
@@ -225,7 +287,6 @@ build_layout :: proc(
 	sys_icons: [System_Action]^sdl.Texture,
 	now_ms: u64,
 	win_w, win_h: f32,
-	dt: f32,
 ) -> clay.ClayArray(clay.RenderCommand) {
 	clay.SetLayoutDimensions({win_w, win_h})
 	clay.BeginLayout()
@@ -280,92 +341,73 @@ build_layout :: proc(
 		// Spacer
 		if clay.UI()({layout = {sizing = {height = clay.SizingGrow({})}}}) {}
 
-		// Center app icons row (no card box: just icon + title)
+		// Center app icons row (no card box: just icons)
 		if clay.UI(clay.ID("apps-row"))(
 		{
 			layout = {
 				layoutDirection = .LeftToRight,
-				childGap = u16px(72, s),
+				childGap = u16px(52, s),
 				childAlignment = {x = .Center, y = .Center},
 			},
 		},
 		) {
 			for app, i in APPS {
-				focused := st.modal == .None && st.row == .Apps && st.app_index == i
-				ring_col := focused ? COLOR_BORDER_FOCUS : COLOR_TRANSPARENT
-				ring_w := u16px(3, s)
+				focused := is_app_focused(st, i)
+				f := app_anim_value(st.app_anim[i], now_ms)
+				base_size := APP_ICON_SIZE + (APP_ICON_FOCUSED_SIZE - APP_ICON_SIZE) * f
+				icon_size := px(base_size, s)
+				icon_radius := px(base_size * 0.2, s)
 
+				// Fixed-size slot so focused icon scales up without shifting neighbors
 				if clay.UI(clay.ID("app-tile", u32(i)))(
 				{
 					layout = {
-						layoutDirection = .TopToBottom,
+						sizing = {
+							width = clay.SizingFixed(px(APP_ICON_FOCUSED_SIZE, s)),
+							height = clay.SizingFixed(px(APP_ICON_FOCUSED_SIZE, s)),
+						},
 						childAlignment = {x = .Center, y = .Center},
-						childGap = u16px(18, s),
 					},
 				},
 				) {
-					// Focus ring frame around the icon (fixed size so icon never shifts)
-					if clay.UI(clay.ID("app-ring", u32(i)))(
-					{
-						layout = {
-							sizing = {
-								width = clay.SizingFixed(px(156, s)),
-								height = clay.SizingFixed(px(156, s)),
+					if app_icons[i] != nil {
+						if clay.UI(clay.ID("app-icon", u32(i)))(
+						{
+							layout = {
+								sizing = {
+									width = clay.SizingFixed(icon_size),
+									height = clay.SizingFixed(icon_size),
+								},
 							},
-							childAlignment = {x = .Center, y = .Center},
-							padding = clay.PaddingAll(u16px(8, s)),
+							cornerRadius = clay.CornerRadiusAll(icon_radius),
+							image = {imageData = app_icons[i]},
 						},
-						cornerRadius = clay.CornerRadiusAll(px(36, s)),
-						border = {color = ring_col, width = clay.BorderOutside(ring_w)},
-					},
-					) {
-						if app_icons[i] != nil {
-							if clay.UI(clay.ID("app-icon", u32(i)))(
-							{
-								layout = {
-									sizing = {
-										width = clay.SizingFixed(px(140, s)),
-										height = clay.SizingFixed(px(140, s)),
-									},
+						) {}
+					} else {
+						// Clean monogram fallback when app icon is not installed yet
+						if clay.UI(clay.ID("app-badge", u32(i)))(
+						{
+							layout = {
+								sizing = {
+									width = clay.SizingFixed(icon_size),
+									height = clay.SizingFixed(icon_size),
 								},
-								cornerRadius = clay.CornerRadiusAll(px(28, s)),
-								image = {imageData = app_icons[i]},
+								childAlignment = {x = .Center, y = .Center},
 							},
-							) {}
-						} else {
-							// Clean monogram fallback when app icon is not installed yet
-							if clay.UI(clay.ID("app-badge", u32(i)))(
-							{
-								layout = {
-									sizing = {
-										width = clay.SizingFixed(px(140, s)),
-										height = clay.SizingFixed(px(140, s)),
-									},
-									childAlignment = {x = .Center, y = .Center},
+							backgroundColor = focused ? COLOR_SURFACE_FOCUS : COLOR_SURFACE,
+							cornerRadius = clay.CornerRadiusAll(icon_radius),
+							border = {color = COLOR_BORDER, width = clay.BorderOutside(1)},
+						},
+						) {
+							clay.TextDynamic(
+								app.name[:1],
+								{
+									fontSize = u16px(base_size * 0.4, s),
+									textColor = focused ? COLOR_TEXT : COLOR_TEXT_MUTED,
 								},
-								backgroundColor = focused ? COLOR_SURFACE_FOCUS : COLOR_SURFACE,
-								cornerRadius = clay.CornerRadiusAll(px(28, s)),
-								border = {color = COLOR_BORDER, width = clay.BorderOutside(1)},
-							},
-							) {
-								clay.TextDynamic(
-									app.name[:1],
-									{
-										fontSize = u16px(56, s),
-										textColor = focused ? COLOR_TEXT : COLOR_TEXT_MUTED,
-									},
-								)
-							}
+							)
 						}
 					}
-
-					clay.TextDynamic(
-						app.name,
-						{
-							fontSize = u16px(24, s),
-							textColor = focused ? COLOR_TEXT : COLOR_TEXT_MUTED,
-						},
-					)
 				}
 			}
 		}
@@ -490,7 +532,7 @@ build_layout :: proc(
 		}
 	}
 
-	return clay.EndLayout(dt)
+	return clay.EndLayout(0)
 }
 
 @(private = "file")

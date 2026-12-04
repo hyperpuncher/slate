@@ -66,13 +66,21 @@ upload_surface :: proc(renderer: ^sdl.Renderer, surface: ^sdl.Surface) -> ^sdl.T
 	return tex
 }
 
-load_svg_texture :: proc(
+destroy_textures :: proc(textures: ^$T) {
+	for &tex in textures {
+		if tex != nil {
+			sdl.DestroyTexture(tex)
+			tex = nil
+		}
+	}
+}
+
+@(private = "file")
+load_svg_io :: proc(
 	renderer: ^sdl.Renderer,
-	svg_src: string,
+	stream: ^sdl.IOStream,
 	px_size: c.int,
 ) -> ^sdl.Texture {
-	svg, _ := strings.replace_all(svg_src, "currentColor", "#ffffff", context.temp_allocator)
-	stream := sdl.IOFromConstMem(raw_data(svg), uint(len(svg)))
 	if stream == nil {
 		return nil
 	}
@@ -85,27 +93,24 @@ load_svg_texture :: proc(
 	return upload_surface(renderer, surface)
 }
 
+load_svg_texture :: proc(
+	renderer: ^sdl.Renderer,
+	svg_src: string,
+	px_size: c.int,
+) -> ^sdl.Texture {
+	svg, _ := strings.replace_all(svg_src, "currentColor", "#ffffff", context.temp_allocator)
+	return load_svg_io(renderer, sdl.IOFromConstMem(raw_data(svg), uint(len(svg))), px_size)
+}
+
 load_system_icons :: proc(
 	renderer: ^sdl.Renderer,
 	icons: ^[System_Action]^sdl.Texture,
 	px_size: c.int,
 ) {
+	destroy_textures(icons)
 	svgs := SYSTEM_ICON_SVGS
 	for kind in System_Action {
-		if icons[kind] != nil {
-			sdl.DestroyTexture(icons[kind])
-			icons[kind] = nil
-		}
 		icons[kind] = load_svg_texture(renderer, svgs[kind], px_size)
-	}
-}
-
-destroy_system_icons :: proc(icons: ^[System_Action]^sdl.Texture) {
-	for kind in System_Action {
-		if icons[kind] != nil {
-			sdl.DestroyTexture(icons[kind])
-			icons[kind] = nil
-		}
 	}
 }
 
@@ -115,17 +120,7 @@ load_icon_file :: proc(renderer: ^sdl.Renderer, path: string, svg_size: c.int) -
 	}
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	if strings.has_suffix(path, ".svg") {
-		stream := sdl.IOFromFile(cpath, "rb")
-		if stream == nil {
-			return nil
-		}
-		defer _ = sdl.CloseIO(stream)
-		surface := img.LoadSizedSVG_IO(stream, svg_size, svg_size)
-		if surface == nil {
-			return nil
-		}
-		defer sdl.DestroySurface(surface)
-		return upload_surface(renderer, surface)
+		return load_svg_io(renderer, sdl.IOFromFile(cpath, "rb"), svg_size)
 	}
 	surface := img.Load(cpath)
 	if surface == nil {
@@ -165,18 +160,9 @@ load_app_icon :: proc(
 }
 
 load_app_icons :: proc(renderer: ^sdl.Renderer, icons: ^[len(APPS)]^sdl.Texture, svg_size: c.int) {
-	destroy_app_icons(icons)
+	destroy_textures(icons)
 	for app, i in APPS {
 		icons[i] = load_app_icon(renderer, app.icon, svg_size)
-	}
-}
-
-destroy_app_icons :: proc(icons: ^[len(APPS)]^sdl.Texture) {
-	for &tex in icons {
-		if tex != nil {
-			sdl.DestroyTexture(tex)
-			tex = nil
-		}
 	}
 }
 

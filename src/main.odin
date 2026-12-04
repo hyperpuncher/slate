@@ -98,11 +98,11 @@ main :: proc() {
 
 	app_icons: [len(APPS)]^sdl.Texture
 	app_icon_px: c.int = 0
-	defer destroy_app_icons(&app_icons)
+	defer destroy_textures(&app_icons)
 
 	sys_icons: [System_Action]^sdl.Texture
 	sys_icon_px: c.int = 0
-	defer destroy_system_icons(&sys_icons)
+	defer destroy_textures(&sys_icons)
 
 	min_mem := clay.MinMemorySize()
 	clay_mem := make([]u8, min_mem)
@@ -123,7 +123,6 @@ main :: proc() {
 	child: os.Process
 	running := true
 	needs_redraw := true
-	last_ticks := sdl.GetTicks()
 
 	for running {
 		free_all(context.temp_allocator)
@@ -158,9 +157,10 @@ main :: proc() {
 			needs_redraw = true
 		}
 
+		animating := ui_sync_focus_anim(&st, now_ms)
 		win_flags := sdl.GetWindowFlags(window)
 		visible := (win_flags & {.HIDDEN, .MINIMIZED, .OCCLUDED}) == {}
-		if needs_redraw && !still_running && visible {
+		if (needs_redraw || animating) && !still_running && visible {
 			win_w, win_h: c.int
 			sdl.GetWindowSize(window, &win_w, &win_h)
 			new_scale := sdl.GetWindowPixelDensity(window)
@@ -171,7 +171,7 @@ main :: proc() {
 				scale = new_scale
 			}
 			ui_s := ui_scale(f32(win_h))
-			want_app_icon_px := c.int(max(math.round(140.0 * ui_s * scale), 64.0))
+			want_app_icon_px := c.int(max(math.round(APP_ICON_FOCUSED_SIZE * ui_s * scale), 64.0))
 			if want_app_icon_px != app_icon_px {
 				load_app_icons(renderer, &app_icons, want_app_icon_px)
 				app_icon_px = want_app_icon_px
@@ -181,30 +181,21 @@ main :: proc() {
 				load_system_icons(renderer, &sys_icons, want_icon_px)
 				sys_icon_px = want_icon_px
 			}
-			dt := f32(now_ms - last_ticks) / 1000.0
-			last_ticks = now_ms
-
-			cmds := build_layout(
-				&st,
-				&clk,
-				app_icons,
-				sys_icons,
-				now_ms,
-				f32(win_w),
-				f32(win_h),
-				dt,
-			)
+			cmds := build_layout(&st, &clk, app_icons, sys_icons, now_ms, f32(win_w), f32(win_h))
 
 			sdl.SetRenderDrawColor(renderer, 0, 0, 0, 255)
 			sdl.RenderClear(renderer)
 			render_clay_commands(renderer, &tr, &cmds, scale)
 			sdl.RenderPresent(renderer)
 			text_trim_cache(&tr)
-			needs_redraw = false
+			needs_redraw = animating
 		}
 
 		// Compute exact wait timeout from nearest future deadline
 		timeout_ms := clk.ms_to_next_min
+		if animating && !still_running && visible {
+			timeout_ms = 0
+		}
 		if still_running {
 			timeout_ms = min(timeout_ms, 250)
 		}
@@ -232,6 +223,7 @@ main :: proc() {
 
 			case .WINDOW_RESIZED,
 			     .WINDOW_PIXEL_SIZE_CHANGED,
+			     .WINDOW_DISPLAY_SCALE_CHANGED,
 			     .WINDOW_EXPOSED,
 			     .WINDOW_SHOWN,
 			     .WINDOW_RESTORED,

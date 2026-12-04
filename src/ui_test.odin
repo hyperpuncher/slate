@@ -52,3 +52,21 @@ power_actions_require_confirmation_defaulting_to_cancel :: proc(t: ^testing.T) {
 	testing.expect_value(t, act, UI_Action.Power_Off)
 	testing.expect_value(t, st.modal, Modal_Kind.None)
 }
+
+@(test)
+focus_scale_animation_eases_out_and_settles :: proc(t: ^testing.T) {
+	st: UI_State
+	testing.expect_value(t, ui_sync_focus_anim(&st, 1000), false)
+	testing.expect_value(t, app_anim_value(st.app_anim[0], 1000), f32(1.0))
+	testing.expect_value(t, app_anim_value(st.app_anim[1], 1000), f32(0.0))
+
+	ui_move_right(&st)
+	testing.expect_value(t, ui_sync_focus_anim(&st, 1000), true)
+
+	mid := app_anim_value(st.app_anim[1], 1000 + APP_SCALE_ANIM_MS / 2)
+	testing.expect(t, mid > 0.8 && mid < 1.0, "cubic ease-out should be >0.8 at halfway")
+
+	testing.expect_value(t, ui_sync_focus_anim(&st, 1000 + APP_SCALE_ANIM_MS), false)
+	testing.expect_value(t, app_anim_value(st.app_anim[0], 1000 + APP_SCALE_ANIM_MS), f32(0.0))
+	testing.expect_value(t, app_anim_value(st.app_anim[1], 1000 + APP_SCALE_ANIM_MS), f32(1.0))
+}
