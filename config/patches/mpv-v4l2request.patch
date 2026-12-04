@@ -95,25 +95,67 @@
  
  err:
 --- a/video/out/drm_common.c	2026-11-05 02:33:41.000000000 +0300
-+++ b/video/out/drm_common.c	2026-11-23 18:59:01.265104176 +0300
-@@ -381,6 +381,11 @@
++++ b/video/out/drm_common.c	2026-12-04 18:57:26.233612709 +0300
+@@ -381,6 +381,15 @@
      drm_object_set_property(request, atomic_ctx->draw_plane, "CRTC_W",  drm->mode.mode.hdisplay);
      drm_object_set_property(request, atomic_ctx->draw_plane, "CRTC_H",  drm->mode.mode.vdisplay);
  
 +    if (getenv("MPV_DRM_HDR10")) {
 +        drm_object_set_property(request, atomic_ctx->connector, "Colorspace", DRM_MODE_COLORIMETRY_BT2020_RGB);
 +        drm_object_set_property(request, atomic_ctx->connector, "max bpc", 10);
++    } else {
++        drm_object_set_property(request, atomic_ctx->connector, "Colorspace", DRM_MODE_COLORIMETRY_DEFAULT);
++        drm_object_set_property(request, atomic_ctx->connector, "max bpc", 8);
++        drm_object_set_property(request, atomic_ctx->connector, "HDR_OUTPUT_METADATA", 0);
 +    }
 +
      if (drmModeAtomicCommit(drm->fd, request, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL)) {
          MP_ERR(drm, "Failed to commit ModeSetting atomic request: %s\n", mp_strerror(errno));
          goto err;
-@@ -1392,6 +1397,8 @@
-     int colorspace = pl_color_space_is_hdr(color) || pl_color_primaries_is_wide_gamut(color->primaries) ?
+@@ -418,6 +427,9 @@
+     }
+ 
+     if (request) {
++        drm_object_set_property(request, atomic_ctx->connector, "Colorspace", DRM_MODE_COLORIMETRY_DEFAULT);
++        drm_object_set_property(request, atomic_ctx->connector, "max bpc", 8);
++        drm_object_set_property(request, atomic_ctx->connector, "HDR_OUTPUT_METADATA", 0);
+         if (drmModeAtomicCommit(drm->fd, request, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL)) {
+             MP_WARN(drm, "Failed to commit ModeSetting atomic request: %s\n",
+                     mp_strerror(errno));
+@@ -1142,13 +1154,15 @@
+     if (!drm)
+         return;
+ 
+-    restore_sdr(drm);
++    if (drm->active) {
++        vo_drm_release_crtc(drm);
++    } else {
++        restore_sdr(drm);
++    }
+     destroy_hdr_blob(drm);
+ 
+     if (drm->info)
+         di_info_destroy(drm->info);
+-
+-    vo_drm_release_crtc(drm);
+     if (drm->vt_switcher_active)
+         vt_switcher_destroy(&drm->vt_switcher);
+ 
+@@ -1389,9 +1403,16 @@
+ 
+     // For any HDR, the BT2020 drm colorspace is the only one that works in practice.
+     struct drm_atomic_context *atomic_ctx = drm->atomic_context;
+-    int colorspace = pl_color_space_is_hdr(color) || pl_color_primaries_is_wide_gamut(color->primaries) ?
++    bool is_hdr = pl_color_space_is_hdr(color);
++    int colorspace = is_hdr || pl_color_primaries_is_wide_gamut(color->primaries) ?
                       DRM_MODE_COLORIMETRY_BT2020_RGB : DRM_MODE_COLORIMETRY_DEFAULT;
      drm_object_set_property(atomic_ctx->request, atomic_ctx->connector, "Colorspace", colorspace);
 +    drm_object_set_property(atomic_ctx->request, atomic_ctx->connector, "max bpc",
-+                            pl_color_space_is_hdr(color) ? 10 : 8);
++                            is_hdr ? 10 : 8);
++    if (!is_hdr) {
++        drm_object_set_property(atomic_ctx->request, atomic_ctx->connector, "HDR_OUTPUT_METADATA", 0);
++        return;
++    }
  
      const struct pl_hdr_metadata *hdr = &color->hdr;
      struct hdr_output_metadata metadata = {
