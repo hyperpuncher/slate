@@ -1,6 +1,9 @@
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
 host := "odroid"
 sysroot := env_var_or_default("SYSROOT", env_var_or_default("ARM64_SYSROOT", home_directory() / ".cache/arm64-sysroot"))
 clay_dir := if arch() == "aarch64" { "vendor/clay/linux-arm64" } else { "vendor/clay/linux" }
+clay_cflags := if arch() == "aarch64" { "-fPIC -O3" } else { "-march=x86-64 -mtune=generic -fPIC -O3" }
 linux_arch := if arch() == "aarch64" { "arm64" } else { "amd64" }
 release_arch := if arch() == "aarch64" { "arm64" } else { "x64" }
 vet_flags := "-vet -vet-cast -vet-style -vet-semicolon -vet-tabs"
@@ -13,18 +16,19 @@ default:
 clay:
 	@if [ ! -f {{clay_dir}}/clay.a ] || [ src/native/clay.c -nt {{clay_dir}}/clay.a ] || [ vendor/clay/clay.h -nt {{clay_dir}}/clay.a ]; then \
 		mkdir -p build {{clay_dir}}; \
-		cc -c src/native/clay.c -std=c11 -O2 -o build/clay-host.o; \
+		cc -c src/native/clay.c -std=c11 {{clay_cflags}} -o build/clay-host.o; \
 		ar rcs {{clay_dir}}/clay.a build/clay-host.o; \
 	fi
 
 # format odin and shell source files
 fmt:
 	odinfmt src -w
-	shfmt -w scripts packaging
+	shfmt -w scripts packaging config/home/.local/bin/slate-cec
 
-# type-check slate
+# type-check slate for host and arm64
 check:
 	odin check src {{vet_flags}} -vet-packages=main
+	odin check src {{vet_flags}} -vet-packages=main -target:linux_arm64
 
 # run unit tests
 test: clay
@@ -49,17 +53,19 @@ _build-native profile: clay
 	flags=(-no-rpath)
 	if [[ {{quote(profile)}} == release ]]; then
 		flags+=(-o:speed -source-code-locations:filename -extra-linker-flags:-s)
+	else
+		flags+=(-debug)
 	fi
 	out=build/linux-{{linux_arch}}/{{profile}}
 	mkdir -p "$out"
-	odin build src -vet "${flags[@]}" -out:"$out/slate"
+	odin build src {{vet_flags}} -vet-packages=main "${flags[@]}" -out:"$out/slate"
 
 # Build the native Linux release archive.
 bundle: (build "linux" "release")
 	sh packaging/linux/bundle.sh build/release/slate-linux-{{release_arch}}.tar.zst
 
 check-packaging:
-	shellcheck packaging/linux/*.sh scripts/sync-sysroot.sh scripts/install-odroid.sh
+	shellcheck packaging/linux/*.sh scripts/sync-sysroot.sh scripts/install-odroid.sh config/home/.local/bin/slate-cec
 	shellcheck --shell=bash --exclude=SC2034,SC2154 packaging/aur/slate-bin/PKGBUILD.in packaging/aur/slate-git/PKGBUILD
 
 # preview slate in a window on this pc
@@ -93,10 +99,12 @@ _build-arm64 profile: deps-arm64
 	if [[ {{quote(profile)}} == release ]]; then
 		flags=(-o:speed -source-code-locations:filename)
 		link_flags=(-s)
+	else
+		flags=(-debug)
 	fi
 	out=build/linux-arm64/{{profile}}
 	mkdir -p "$out"
-	odin build src -vet -target:linux_arm64 -use-single-module -build-mode:obj "${flags[@]}" -out:"$out/slate.o"
+	odin build src {{vet_flags}} -vet-packages=main -target:linux_arm64 -use-single-module -build-mode:obj "${flags[@]}" -out:"$out/slate.o"
 	clang --target=aarch64-unknown-linux-gnu -fuse-ld=lld --sysroot={{quote(sysroot)}} \
 		"$out/slate.o" vendor/clay/linux-arm64/clay.a build/stb_truetype-arm64.a \
 		-L{{quote(sysroot)}}/usr/lib -lSDL3 -lSDL3_image -lm "${link_flags[@]}" \
