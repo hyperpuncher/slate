@@ -248,12 +248,12 @@ display_set_power :: proc(disp: ^Display_State, on: bool) {
 }
 
 @(private = "file")
-cec_send_avr :: proc(extra: ..string) {
+cec_send_volume_to :: proc(target: string, extra: ..string) -> bool {
 	buf: [8]string
 	buf[0] = "cec-ctl"
 	buf[1] = "--skip-info"
 	buf[2] = "--to"
-	buf[3] = "5"
+	buf[3] = target
 	n := 4
 	for arg in extra {
 		if n < len(buf) {
@@ -261,7 +261,18 @@ cec_send_avr :: proc(extra: ..string) {
 			n += 1
 		}
 	}
-	run_quiet(buf[:n])
+	out, ok := run_capture(buf[:n])
+	return ok && !strings.contains(out, "Not Acknowledged")
+}
+
+// Prefer Audio System (5); fall back to TV (0) when no AVR/soundbar responds.
+@(private = "file")
+cec_send_volume :: proc(extra: ..string) -> string {
+	if cec_send_volume_to("5", ..extra) {
+		return "5"
+	}
+	_ = cec_send_volume_to("0", ..extra)
+	return "0"
 }
 
 @(private = "file")
@@ -329,6 +340,7 @@ cec_loop :: proc() {
 	nfds := evdev_open_all(pfds[:])
 
 	held_code: u16 = 0
+	vol_target := "5"
 	next_repeat: time.Tick
 	last_power: time.Tick
 	cached_pa: u16 = CEC_PHYS_ADDR_INVALID
@@ -398,22 +410,26 @@ cec_loop :: proc() {
 				if cmd == "" {continue}
 				if ev.value == 1 {
 					if ev.code == KEY_MUTE {
-						cec_send_avr("--user-control-pressed", cmd, "--user-control-released")
+						_ = cec_send_volume(
+							"--user-control-pressed",
+							cmd,
+							"--user-control-released",
+						)
 					} else {
 						held_code = ev.code
-						cec_send_avr("--user-control-pressed", cmd)
+						vol_target = cec_send_volume("--user-control-pressed", cmd)
 						next_repeat = time.tick_add(time.tick_now(), CEC_HOLD_DELAY)
 					}
 				} else if ev.value == 0 && ev.code == held_code {
 					held_code = 0
-					cec_send_avr("--user-control-released")
+					_ = cec_send_volume_to(vol_target, "--user-control-released")
 				}
 			}
 		}
 
 		if held_code != 0 && time.tick_diff(time.tick_now(), next_repeat) <= 0 {
 			if cmd := cec_volume_cmd(held_code); cmd != "" {
-				cec_send_avr("--user-control-pressed", cmd)
+				_ = cec_send_volume_to(vol_target, "--user-control-pressed", cmd)
 			}
 			next_repeat = time.tick_add(time.tick_now(), CEC_HOLD_REPEAT)
 		}
