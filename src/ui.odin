@@ -31,6 +31,7 @@ App_Entry :: struct {
 	icon: string,
 }
 
+@(rodata)
 APPS := [3]App_Entry {
 	{name = "leantube", cmd = "leantube", icon = "leantube"},
 	{name = "xenon", cmd = "xenon", icon = "xenon"},
@@ -42,6 +43,7 @@ System_Action :: enum {
 	Power_Off,
 }
 
+@(rodata)
 SYSTEM_LABELS := [System_Action]string {
 	.Reboot    = "reboot",
 	.Power_Off = "power off",
@@ -299,7 +301,7 @@ build_layout :: proc(
 	if clay.UI(clay.ID("root"))(
 	{
 		layout = {
-			sizing = {width = clay.SizingGrow({}), height = clay.SizingGrow({})},
+			sizing = {width = clay.SizingGrow(), height = clay.SizingGrow()},
 			layoutDirection = .TopToBottom,
 			padding = {
 				left = u16px(72, s),
@@ -316,13 +318,13 @@ build_layout :: proc(
 		if clay.UI(clay.ID("top-bar"))(
 		{
 			layout = {
-				sizing = {width = clay.SizingGrow({}), height = clay.SizingFit({})},
+				sizing = {width = clay.SizingGrow(), height = clay.SizingFit()},
 				layoutDirection = .LeftToRight,
 				childAlignment = {y = .Center},
 			},
 		},
 		) {
-			if clay.UI()({layout = {sizing = {width = clay.SizingGrow({})}}}) {}
+			if clay.UI()({layout = {sizing = {width = clay.SizingGrow()}}}) {}
 
 			if clay.UI(clay.ID("clock-box"))(
 			{
@@ -339,7 +341,7 @@ build_layout :: proc(
 		}
 
 		// Spacer
-		if clay.UI()({layout = {sizing = {height = clay.SizingGrow({})}}}) {}
+		if clay.UI()({layout = {sizing = {height = clay.SizingGrow()}}}) {}
 
 		// Center app icons row (no card box: just icons)
 		if clay.UI(clay.ID("apps-row"))(
@@ -413,7 +415,7 @@ build_layout :: proc(
 		}
 
 		// Spacer
-		if clay.UI()({layout = {sizing = {height = clay.SizingGrow({})}}}) {}
+		if clay.UI()({layout = {sizing = {height = clay.SizingGrow()}}}) {}
 
 		// Bottom system icon buttons (each focused button shows its label directly underneath)
 		if clay.UI(clay.ID("system-row"))(
@@ -425,7 +427,6 @@ build_layout :: proc(
 			},
 		},
 		) {
-			labels := SYSTEM_LABELS
 			for kind in System_Action {
 				i := int(kind)
 				focused := st.modal == .None && st.row == .System && st.system_index == i
@@ -475,7 +476,7 @@ build_layout :: proc(
 						},
 						) {
 							clay.TextDynamic(
-								labels[kind],
+								SYSTEM_LABELS[kind],
 								{fontSize = u16px(18, s), textColor = COLOR_TEXT_MUTED},
 							)
 						}
@@ -568,7 +569,7 @@ build_confirm_modal :: proc(st: ^UI_State, s: f32) {
 	if clay.UI(clay.ID("confirm-card"))(
 	{
 		layout = {
-			sizing = {width = clay.SizingFixed(px(440, s)), height = clay.SizingFit({})},
+			sizing = {width = clay.SizingFixed(px(440, s)), height = clay.SizingFit()},
 			layoutDirection = .TopToBottom,
 			padding = clay.PaddingAll(u16px(36, s)),
 			childGap = u16px(28, s),

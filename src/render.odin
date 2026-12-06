@@ -9,9 +9,50 @@ import "core:strings"
 import sdl "vendor:sdl3"
 import img "vendor:sdl3/image"
 
-SYSTEM_ICON_SVGS :: [System_Action]string {
+@(rodata)
+SYSTEM_ICON_SVGS := [System_Action]string {
 	.Reboot    = #load("../vendor/lucide/rotate-cw.svg"),
 	.Power_Off = #load("../vendor/lucide/power.svg"),
+}
+
+@(private = "file")
+ROUNDED_SEGMENTS :: 12
+@(private = "file")
+ROUNDED_POINTS :: 4 * (ROUNDED_SEGMENTS + 1)
+
+@(private = "file")
+rounded_unit_dirs: [ROUNDED_POINTS][2]f32
+@(private = "file")
+rounded_rect_indices: [ROUNDED_POINTS * 9]c.int
+@(private = "file")
+rounded_border_indices: [ROUNDED_POINTS * 18]c.int
+
+@(init, private = "file")
+init_rounded_tables :: proc "contextless" () {
+	for corner in 0 ..< 4 {
+		for step in 0 ..= ROUNDED_SEGMENTS {
+			angle := (f32(corner + 2) + f32(step) / ROUNDED_SEGMENTS) * (math.PI * 0.5)
+			idx := corner * (ROUNDED_SEGMENTS + 1) + step
+			rounded_unit_dirs[idx] = {math.cos(angle), math.sin(angle)}
+
+			next := (idx + 1) % ROUNDED_POINTS
+			a := c.int(idx + 1)
+			b := c.int(next + 1)
+			oa, ob := a + ROUNDED_POINTS, b + ROUNDED_POINTS
+			tri := [9]c.int{0, a, b, a, oa, ob, a, ob, b}
+			copy(rounded_rect_indices[idx * 9:][:9], tri[:])
+
+			base := idx * 18
+			for strip in 0 ..< 3 {
+				a0 := c.int(idx * 4 + strip)
+				b0 := c.int(idx * 4 + strip + 1)
+				a1 := c.int(next * 4 + strip)
+				b1 := c.int(next * 4 + strip + 1)
+				quad := [6]c.int{a0, a1, b0, b0, a1, b1}
+				copy(rounded_border_indices[base + strip * 6:][:6], quad[:])
+			}
+		}
+	}
 }
 
 Clip_Stack :: struct {
@@ -108,16 +149,12 @@ load_system_icons :: proc(
 	px_size: c.int,
 ) {
 	destroy_textures(icons)
-	svgs := SYSTEM_ICON_SVGS
 	for kind in System_Action {
-		icons[kind] = load_svg_texture(renderer, svgs[kind], px_size)
+		icons[kind] = load_svg_texture(renderer, SYSTEM_ICON_SVGS[kind], px_size)
 	}
 }
 
 load_icon_file :: proc(renderer: ^sdl.Renderer, path: string, svg_size: c.int) -> ^sdl.Texture {
-	if !os.exists(path) {
-		return nil
-	}
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	if strings.has_suffix(path, ".svg") {
 		return load_svg_io(renderer, sdl.IOFromFile(cpath, "rb"), svg_size)
@@ -189,10 +226,7 @@ draw_rounded_rect :: proc(
 		return
 	}
 
-	SEGMENTS :: 12
-	POINTS :: 4 * (SEGMENTS + 1)
-	verts: [POINTS * 2 + 1]sdl.Vertex
-	indices: [POINTS * 9]c.int
+	verts: [ROUNDED_POINTS * 2 + 1]sdl.Vertex
 
 	tint := clay_color_to_fcolor(col)
 	clear := tint
@@ -211,29 +245,29 @@ draw_rounded_rect :: proc(
 		{x + r, y + h - r}, // bottom-left
 	}
 
+	r_in := max(0.0, r - 0.5)
+	r_out := r + 0.5
+	inv_w := 1.0 / w
+	inv_h := 1.0 / h
+
 	for corner in 0 ..< 4 {
-		cx := corners[corner][0]
-		cy := corners[corner][1]
-		for step in 0 ..= SEGMENTS {
-			angle := (f32(corner + 2) + f32(step) / SEGMENTS) * (math.PI * 0.5)
-			dx, dy := math.cos(angle), math.sin(angle)
-			idx := corner * (SEGMENTS + 1) + step
+		cx, cy := corners[corner][0], corners[corner][1]
+		for step in 0 ..= ROUNDED_SEGMENTS {
+			idx := corner * (ROUNDED_SEGMENTS + 1) + step
+			dx, dy := rounded_unit_dirs[idx][0], rounded_unit_dirs[idx][1]
 
-			for edge in 0 ..< 2 {
-				er := max(0.0, r + (edge == 0 ? -0.5 : 0.5))
-				px, py := cx + dx * er, cy + dy * er
-				verts[1 + idx + edge * POINTS] = sdl.Vertex {
-					position  = {px, py},
-					color     = edge == 0 ? tint : clear,
-					tex_coord = {clamp((px - x) / w, 0.0, 1.0), clamp((py - y) / h, 0.0, 1.0)},
-				}
+			ix, iy := cx + dx * r_in, cy + dy * r_in
+			verts[1 + idx] = sdl.Vertex {
+				position  = {ix, iy},
+				color     = tint,
+				tex_coord = {clamp((ix - x) * inv_w, 0.0, 1.0), clamp((iy - y) * inv_h, 0.0, 1.0)},
 			}
-
-			a := c.int(idx + 1)
-			b := c.int((idx + 1) % POINTS + 1)
-			oa, ob := a + POINTS, b + POINTS
-			tri := [9]c.int{0, a, b, a, oa, ob, a, ob, b}
-			copy(indices[idx * 9:][:9], tri[:])
+			ox, oy := cx + dx * r_out, cy + dy * r_out
+			verts[1 + ROUNDED_POINTS + idx] = sdl.Vertex {
+				position  = {ox, oy},
+				color     = clear,
+				tex_coord = {clamp((ox - x) * inv_w, 0.0, 1.0), clamp((oy - y) * inv_h, 0.0, 1.0)},
+			}
 		}
 	}
 
@@ -242,8 +276,8 @@ draw_rounded_rect :: proc(
 		texture,
 		raw_data(verts[:]),
 		c.int(len(verts)),
-		raw_data(indices[:]),
-		c.int(len(indices)),
+		raw_data(rounded_rect_indices[:]),
+		c.int(len(rounded_rect_indices)),
 	)
 }
 
@@ -262,10 +296,7 @@ draw_rounded_border :: proc(
 	t := min(thickness, min(w, h) * 0.5)
 	r_in := max(r_out - t, 0.0)
 
-	SEGMENTS :: 12
-	POINTS :: 4 * (SEGMENTS + 1)
-	verts: [POINTS * 4]sdl.Vertex
-	indices: [POINTS * 18]c.int
+	verts: [ROUNDED_POINTS * 4]sdl.Vertex
 
 	tint := clay_color_to_fcolor(col)
 	if t < 1.0 {
@@ -289,16 +320,15 @@ draw_rounded_border :: proc(
 
 	r0 := r_out + 0.5
 	r1 := max(0.0, r_out - 0.5)
-	r3 := max(0.0, r_in - 0.5)
 	r2 := r_in + 0.5
+	r3 := max(0.0, r_in - 0.5)
 
 	for corner in 0 ..< 4 {
 		ocx, ocy := out_corners[corner][0], out_corners[corner][1]
 		icx, icy := in_corners[corner][0], in_corners[corner][1]
-		for step in 0 ..= SEGMENTS {
-			angle := (f32(corner + 2) + f32(step) / SEGMENTS) * (math.PI * 0.5)
-			dx, dy := math.cos(angle), math.sin(angle)
-			idx := corner * (SEGMENTS + 1) + step
+		for step in 0 ..= ROUNDED_SEGMENTS {
+			idx := corner * (ROUNDED_SEGMENTS + 1) + step
+			dx, dy := rounded_unit_dirs[idx][0], rounded_unit_dirs[idx][1]
 
 			verts[idx * 4 + 0] = sdl.Vertex {
 				position = {ocx + dx * r0, ocy + dy * r0},
@@ -316,17 +346,6 @@ draw_rounded_border :: proc(
 				position = {icx + dx * r3, icy + dy * r3},
 				color    = clear,
 			}
-
-			next := (idx + 1) % POINTS
-			base := idx * 18
-			for strip in 0 ..< 3 {
-				a0 := c.int(idx * 4 + strip)
-				b0 := c.int(idx * 4 + strip + 1)
-				a1 := c.int(next * 4 + strip)
-				b1 := c.int(next * 4 + strip + 1)
-				quad := [6]c.int{a0, a1, b0, b0, a1, b1}
-				copy(indices[base + strip * 6:][:6], quad[:])
-			}
 		}
 	}
 
@@ -335,8 +354,8 @@ draw_rounded_border :: proc(
 		nil,
 		raw_data(verts[:]),
 		c.int(len(verts)),
-		raw_data(indices[:]),
-		c.int(len(indices)),
+		raw_data(rounded_border_indices[:]),
+		c.int(len(rounded_border_indices)),
 	)
 }
 
@@ -413,8 +432,8 @@ render_clay_commands :: proc(
 				sdl.SetTextureAlphaMod(tex, u8(tint[3]))
 				rw, rh := math.round(w), math.round(h)
 				dst := sdl.FRect {
-					x = x + (w - rw) * 0.5,
-					y = y + (h - rh) * 0.5,
+					x = math.round(x + (w - rw) * 0.5),
+					y = math.round(y + (h - rh) * 0.5),
 					w = rw,
 					h = rh,
 				}

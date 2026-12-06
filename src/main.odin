@@ -109,6 +109,7 @@ main :: proc() {
 	defer delete(clay_mem)
 	arena := clay.CreateArenaWithCapacityAndMemory(c.size_t(len(clay_mem)), raw_data(clay_mem))
 	clay.Initialize(arena, {1280, 720}, {handler = clay_error_handler})
+	defer clay.SetCurrentContext(nil)
 	clay.SetMeasureTextFunction(clay_measure_text, &tr)
 
 	// Start with cursor hidden for TV usage; show only when mouse moves.
@@ -135,12 +136,8 @@ main :: proc() {
 		}
 
 		// Update clock when minute changes
-		next_clk := clock_now()
-		if next_clk.minute_stamp != clk.minute_stamp {
-			clk = next_clk
+		if clock_sync(&clk) {
 			needs_redraw = true
-		} else {
-			clk.ms_to_next_min = next_clk.ms_to_next_min
 		}
 
 		// Expire toast

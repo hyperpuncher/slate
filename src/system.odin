@@ -54,6 +54,16 @@ clock_now :: proc() -> Clock_Text {
 	return out
 }
 
+clock_sync :: proc(clk: ^Clock_Text) -> bool {
+	now_s := i64(posix.time(nil))
+	if now_s / 60 == clk.minute_stamp {
+		clk.ms_to_next_min = i32(max(60 - int(now_s % 60), 1)) * 1000
+		return false
+	}
+	clk^ = clock_now()
+	return true
+}
+
 // Serialized wrapper around os.process_start (not thread-safe in core:os).
 start_process :: proc(desc: os.Process_Desc) -> (os.Process, os.Error) {
 	sync.mutex_guard(&process_start_mu)
