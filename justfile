@@ -77,9 +77,10 @@ deps-arm64:
 		clang --target=aarch64-unknown-linux-gnu --sysroot={{quote(sysroot)}} -c src/native/clay.c -std=c11 -O2 -o build/clay-arm64.o; \
 		llvm-ar rcs vendor/clay/linux-arm64/clay.a build/clay-arm64.o; \
 	fi
-	@if [ ! -f build/stb_truetype-arm64.a ]; then \
+	@stb_dir="$(odin root)/vendor/stb/src"; \
+	if [ ! -f build/stb_truetype-arm64.a ] || [ "$stb_dir/stb_truetype.c" -nt build/stb_truetype-arm64.a ] || [ "$stb_dir/stb_truetype.h" -nt build/stb_truetype-arm64.a ]; then \
 		mkdir -p build; \
-		clang --target=aarch64-unknown-linux-gnu --sysroot={{quote(sysroot)}} -c "$(odin root)/vendor/stb/src/stb_truetype.c" -O2 -o build/stb_truetype-arm64.o; \
+		clang --target=aarch64-unknown-linux-gnu --sysroot={{quote(sysroot)}} -c "$stb_dir/stb_truetype.c" -O2 -o build/stb_truetype-arm64.o; \
 		llvm-ar rcs build/stb_truetype-arm64.a build/stb_truetype-arm64.o; \
 	fi
 
