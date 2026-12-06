@@ -2,6 +2,8 @@
 set -u
 
 OSD_NAME="${SLATE_CEC_OSD_NAME:-slate}"
+SLATE_APPS="${SLATE_APPS:-leantube xenon spoti}"
+SCALE_FILE="/tmp/slate-display-scale"
 
 get_phys_addr() {
 	pa=$(cec-ctl -s -x 2>/dev/null || true)
@@ -9,6 +11,39 @@ get_phys_addr() {
 	"" | "f.f.f.f" | "0.0.0.0") return 1 ;;
 	*) printf '%s\n' "$pa" ;;
 	esac
+}
+
+get_display_output() {
+	if [ -n "${SLATE_HDMI_OUTPUT:-}" ]; then
+		printf '%s\n' "$SLATE_HDMI_OUTPUT"
+		return 0
+	fi
+	out=$(wlr-randr 2>/dev/null | awk '
+		/^[^[:space:]]/ {
+			if (first == "") first = $1
+			if (hdmi == "" && $1 ~ /^HDMI-/) hdmi = $1
+		}
+		END { print (hdmi != "" ? hdmi : first) }
+	')
+	[ -n "$out" ] && printf '%s\n' "$out"
+}
+
+get_display_scale() {
+	out=$1
+	if [ -n "${SLATE_HDMI_SCALE:-}" ]; then
+		printf '%s\n' "$SLATE_HDMI_SCALE"
+		return 0
+	fi
+	scale=$(wlr-randr 2>/dev/null | awk -v target="$out" '
+		/^[^[:space:]]/ { cur = $1; next }
+		cur == target && $1 == "Scale:" { print $2; exit }
+	')
+	if [ -n "$scale" ]; then
+		printf '%s\n' "$scale" >"$SCALE_FILE"
+		printf '%s\n' "$scale"
+	elif [ -r "$SCALE_FILE" ]; then
+		cat "$SCALE_FILE"
+	fi
 }
 
 claim_cec() {
@@ -40,15 +75,24 @@ reassert_active_source() {
 
 hdmi_on() {
 	rm -f /tmp/slate-standby
-	wlr-randr --output HDMI-A-1 --on --scale 2 >/dev/null 2>&1 || true
+	out=$(get_display_output) || return 0
+	scale=$(get_display_scale "$out")
+	if [ -n "$scale" ]; then
+		wlr-randr --output "$out" --on --scale "$scale" >/dev/null 2>&1 || true
+	else
+		wlr-randr --output "$out" --on >/dev/null 2>&1 || true
+	fi
 }
 
 hdmi_off() {
 	: >/tmp/slate-standby
-	pkill -TERM -x xenon 2>/dev/null || true
-	pkill -TERM -x leantube 2>/dev/null || true
+	for app in $SLATE_APPS; do
+		pkill -TERM -x "$app" 2>/dev/null || true
+	done
 	sudo -n /usr/bin/chvt 1 2>/dev/null || true
-	wlr-randr --output HDMI-A-1 --off >/dev/null 2>&1 || true
+	out=$(get_display_output) || return 0
+	get_display_scale "$out" >/dev/null 2>&1 || true
+	wlr-randr --output "$out" --off >/dev/null 2>&1 || true
 }
 
 if pa=$(get_phys_addr); then

@@ -3,6 +3,7 @@ package slate
 import "core:c"
 import "core:fmt"
 import "core:os"
+import "core:strings"
 import "core:sys/linux"
 import "core:sys/posix"
 import "core:thread"
@@ -57,6 +58,14 @@ Evdev_Event :: struct {
 	value:   i32,
 }
 
+@(private = "file")
+Display_State :: struct {
+	output_buf: [64]u8,
+	output_len: int,
+	scale_buf:  [32]u8,
+	scale_len:  int,
+}
+
 cec_phys_addr_valid :: proc(pa: u16) -> bool {
 	return pa != 0 && pa != CEC_PHYS_ADDR_INVALID
 }
@@ -70,6 +79,58 @@ cec_phys_addr_format :: proc(buf: []u8, pa: u16) -> string {
 		(pa >> 4) & 0xf,
 		pa & 0xf,
 	)
+}
+
+wlr_randr_parse :: proc(text: string, preferred_output := "") -> (output: string, scale: string) {
+	rem := text
+	cur := ""
+	first_out := ""
+	first_scale := ""
+	hdmi_out := ""
+	hdmi_scale := ""
+	pref_out := ""
+	pref_scale := ""
+
+	for line in strings.split_lines_iterator(&rem) {
+		if len(line) == 0 {
+			continue
+		}
+		if line[0] != ' ' && line[0] != '	' {
+			name, _, _ := strings.partition(line, " ")
+			cur = strings.trim_space(name)
+			if len(first_out) == 0 {
+				first_out = cur
+			}
+			if len(hdmi_out) == 0 && strings.has_prefix(cur, "HDMI-") {
+				hdmi_out = cur
+			}
+			if len(preferred_output) > 0 && cur == preferred_output {
+				pref_out = cur
+			}
+			continue
+		}
+		trimmed := strings.trim_space(line)
+		if strings.has_prefix(trimmed, "Scale:") {
+			s := strings.trim_space(strings.trim_prefix(trimmed, "Scale:"))
+			if cur == first_out && len(first_scale) == 0 {
+				first_scale = s
+			}
+			if cur == hdmi_out && len(hdmi_scale) == 0 {
+				hdmi_scale = s
+			}
+			if cur == pref_out && len(pref_scale) == 0 {
+				pref_scale = s
+			}
+		}
+	}
+
+	if len(preferred_output) > 0 {
+		return preferred_output, pref_scale
+	}
+	if len(hdmi_out) > 0 {
+		return hdmi_out, hdmi_scale
+	}
+	return first_out, first_scale
 }
 
 @(private = "file")
@@ -113,6 +174,80 @@ run_quiet :: proc(cmd: []string) {
 }
 
 @(private = "file")
+run_capture :: proc(cmd: []string, allocator := context.temp_allocator) -> (string, bool) {
+	r, w, perr := os.pipe()
+	if perr != nil {
+		return "", false
+	}
+	defer os.close(r)
+
+	p, err := start_process({command = cmd, stdout = w})
+	os.close(w)
+	if err != nil {
+		return "", false
+	}
+	data, rerr := os.read_entire_file_from_file(r, allocator)
+	_, _ = os.process_wait(p)
+	if rerr != nil {
+		return "", false
+	}
+	return string(data), true
+}
+
+@(private = "file")
+display_refresh :: proc(disp: ^Display_State) {
+	env_out := os.get_env("SLATE_HDMI_OUTPUT", context.temp_allocator)
+	env_scale := os.get_env("SLATE_HDMI_SCALE", context.temp_allocator)
+
+	out := env_out
+	scale := env_scale
+	if len(out) == 0 || len(scale) == 0 {
+		if text, ok := run_capture({"wlr-randr"}); ok {
+			parsed_out, parsed_scale := wlr_randr_parse(text, env_out)
+			if len(out) == 0 {
+				out = parsed_out
+			}
+			if len(scale) == 0 {
+				scale = parsed_scale
+			}
+		}
+	}
+
+	if len(out) > 0 {
+		disp.output_len = copy(disp.output_buf[:], out)
+	}
+	if len(scale) > 0 {
+		disp.scale_len = copy(disp.scale_buf[:], scale)
+	}
+}
+
+@(private = "file")
+display_set_power :: proc(disp: ^Display_State, on: bool) {
+	if on {
+		if disp.output_len == 0 {
+			display_refresh(disp)
+		}
+		if disp.output_len == 0 {
+			return
+		}
+		out := string(disp.output_buf[:disp.output_len])
+		if disp.scale_len > 0 {
+			scale := string(disp.scale_buf[:disp.scale_len])
+			run_quiet({"wlr-randr", "--output", out, "--on", "--scale", scale})
+		} else {
+			run_quiet({"wlr-randr", "--output", out, "--on"})
+		}
+	} else {
+		display_refresh(disp)
+		if disp.output_len == 0 {
+			return
+		}
+		out := string(disp.output_buf[:disp.output_len])
+		run_quiet({"wlr-randr", "--output", out, "--off"})
+	}
+}
+
+@(private = "file")
 cec_send_avr :: proc(extra: ..string) {
 	buf: [8]string
 	buf[0] = "cec-ctl"
@@ -140,7 +275,7 @@ cec_claim_active_source :: proc(cached_pa: ^u16) {
 }
 
 @(private = "file")
-cec_toggle_standby :: proc(cached_pa: ^u16) -> bool {
+cec_toggle_standby :: proc(cached_pa: ^u16, disp: ^Display_State) -> bool {
 	if os.exists(CEC_STANDBY_FLAG) {
 		_ = os.remove(CEC_STANDBY_FLAG)
 		if pa, ok := cec_phys_addr(cached_pa); ok {
@@ -159,15 +294,16 @@ cec_toggle_standby :: proc(cached_pa: ^u16) -> bool {
 		} else {
 			run_quiet({"cec-ctl", "--skip-info", "--to", "0", "--image-view-on"})
 		}
-		run_quiet({"wlr-randr", "--output", "HDMI-A-1", "--on", "--scale", "2"})
+		display_set_power(disp, true)
 		return true
 	}
 	_ = os.write_entire_file(CEC_STANDBY_FLAG, "")
-	run_quiet({"pkill", "-TERM", "-x", "xenon"})
-	run_quiet({"pkill", "-TERM", "-x", "leantube"})
+	for app in APPS {
+		run_quiet({"pkill", "-TERM", "-x", app.cmd})
+	}
 	run_quiet({"sudo", "-n", "/usr/bin/chvt", "1"})
 	run_quiet({"cec-ctl", "--skip-info", "--to", "0", "--standby"})
-	run_quiet({"wlr-randr", "--output", "HDMI-A-1", "--off"})
+	display_set_power(disp, false)
 	return false
 }
 
@@ -197,6 +333,8 @@ cec_loop :: proc() {
 	last_power: time.Tick
 	cached_pa: u16 = CEC_PHYS_ADDR_INVALID
 	_, _ = cec_phys_addr(&cached_pa)
+	disp: Display_State
+	display_refresh(&disp)
 	wake_left := 0
 	next_wake: time.Tick
 
@@ -246,7 +384,7 @@ cec_loop :: proc() {
 					if last_power == {} ||
 					   time.tick_diff(last_power, power_now) >= CEC_POWER_DEBOUNCE {
 						last_power = power_now
-						if cec_toggle_standby(&cached_pa) {
+						if cec_toggle_standby(&cached_pa, &disp) {
 							wake_left = CEC_WAKE_REASSERT_COUNT
 							next_wake = time.tick_add(time.tick_now(), CEC_WAKE_REASSERT_INTERVAL)
 						} else {
