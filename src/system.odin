@@ -66,7 +66,7 @@ clock_sync :: proc(clk: ^Clock_Text) -> bool {
 
 // Serialized wrapper around os.process_start (not thread-safe in core:os).
 start_process :: proc(desc: os.Process_Desc) -> (os.Process, os.Error) {
-	sync.mutex_guard(&process_start_mu)
+	sync.guard(&process_start_mu)
 	return os.process_start(desc)
 }
 
