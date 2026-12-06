@@ -1,9 +1,41 @@
 #!/bin/sh
 set -u
 
+OSD_NAME="${SLATE_CEC_OSD_NAME:-slate}"
+
+get_phys_addr() {
+	pa=$(cec-ctl -s -x 2>/dev/null || true)
+	case "$pa" in
+	"" | "f.f.f.f" | "0.0.0.0") return 1 ;;
+	*) printf '%s\n' "$pa" ;;
+	esac
+}
+
 claim_cec() {
 	cec-ctl --clear >/dev/null 2>&1 || true
-	cec-ctl --playback --osd-name "ODROID-N2" >/dev/null 2>&1 || true
+	cec-ctl --playback --osd-name "$OSD_NAME" >/dev/null 2>&1 || true
+}
+
+ensure_cec() {
+	info=$(cec-ctl 2>/dev/null || true)
+	case "$info" in
+	*"Physical Address"*"f.f.f.f"*) return 0 ;;
+	*"Logical Address Mask"*"0x0000"*) claim_cec ;;
+	esac
+}
+
+claim_active_source() {
+	pa=$(get_phys_addr) || return 0
+	cec-ctl --skip-info --active-source "phys-addr=$pa" >/dev/null 2>&1 || true
+}
+
+reassert_active_source() {
+	for delay in 7 7 7; do
+		sleep "$delay"
+		[ -e /tmp/slate-standby ] && return 0
+		ensure_cec
+		claim_active_source
+	done
 }
 
 hdmi_on() {
@@ -12,30 +44,35 @@ hdmi_on() {
 }
 
 hdmi_off() {
-	: > /tmp/slate-standby
+	: >/tmp/slate-standby
 	pkill -TERM -x xenon 2>/dev/null || true
 	pkill -TERM -x leantube 2>/dev/null || true
 	sudo -n /usr/bin/chvt 1 2>/dev/null || true
 	wlr-randr --output HDMI-A-1 --off >/dev/null 2>&1 || true
 }
 
-cec-ctl --playback --osd-name "ODROID-N2" --image-view-on --active-source phys-addr=2.1.0.0 >/dev/null 2>&1 || claim_cec
+if pa=$(get_phys_addr); then
+	cec-ctl --playback --osd-name "$OSD_NAME" --image-view-on --active-source "phys-addr=$pa" >/dev/null 2>&1 || claim_cec
+else
+	cec-ctl --playback --osd-name "$OSD_NAME" --image-view-on >/dev/null 2>&1 || claim_cec
+fi
+reassert_active_source &
 
 while true; do
 	stdbuf -oL cec-follower -n -s -m 2>/dev/null | while IFS= read -r line; do
 		case "$line" in
-			*"Power Status: Standby"*|*"STANDBY (0x36)"*)
-				hdmi_off
-				;;
-			*"Power Status: On"*|*"SET_STREAM_PATH"*|*"ROUTING_CHANGE"*)
-				hdmi_on
-				;;
-			*"Event: State Change: PA: "[0-9]*"LA mask: 0x0000"*)
-				(sleep 1 && claim_cec && hdmi_on) &
-				;;
-			*"Event: State Change: PA: "[0-9]*)
-				hdmi_on
-				;;
+		*"Power Status: Standby"* | *"STANDBY (0x36)"*)
+			hdmi_off
+			;;
+		*"Power Status: On"* | *"SET_STREAM_PATH"* | *"ROUTING_CHANGE"*)
+			hdmi_on
+			;;
+		*"Event: State Change: PA: "[0-9]*"LA mask: 0x0000"*)
+			(sleep 1 && ensure_cec && hdmi_on) &
+			;;
+		*"Event: State Change: PA: "[0-9]*)
+			hdmi_on
+			;;
 		esac
 	done
 	sleep 2
