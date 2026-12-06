@@ -3,13 +3,12 @@ set -euo pipefail
 
 target="${1:-odroid}"
 
-# user configs (~/.bash_profile, ~/.config/labwc, ~/.config/kanshi, ~/.local/bin)
+# user configs (~/.bash_profile, ~/.config/labwc, ~/.config/kanshi)
 ssh "$target" 'mkdir -p ~/.config/labwc ~/.config/kanshi ~/.local/bin'
 scp config/home/.bash_profile "$target:~/.bash_profile"
 scp config/home/.config/labwc/rc.xml config/home/.config/labwc/autostart config/home/.config/labwc/environment "$target:~/.config/labwc/"
 scp config/home/.config/kanshi/config "$target:~/.config/kanshi/"
-scp config/home/.local/bin/slate-cec "$target:~/.local/bin/"
-ssh "$target" 'chmod +x ~/.config/labwc/autostart ~/.local/bin/slate-cec'
+ssh "$target" 'chmod +x ~/.config/labwc/autostart && rm -f ~/.local/bin/slate-cec'
 
 # system configs (getty@tty1 autologin, volatile journald, alsa ucm2, power sudoers)
 ssh "$target" 'rm -rf /tmp/slate-sys && mkdir -p /tmp/slate-sys'

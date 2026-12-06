@@ -39,3 +39,32 @@ HDMI-A-2 "Living Room TV"
 	testing.expect_value(t, out, "DP-1")
 	testing.expect_value(t, scale, "")
 }
+
+@(test)
+follower_line_classification :: proc(t: ^testing.T) {
+	testing.expect_value(
+		t,
+		cec_classify_follower_line("    TV to all (0 to 15): STANDBY (0x36)"),
+		CEC_Follower_Event.Standby,
+	)
+	testing.expect_value(
+		t,
+		cec_classify_follower_line("    Power Status: On"),
+		CEC_Follower_Event.Wake,
+	)
+	testing.expect_value(
+		t,
+		cec_classify_follower_line("Event: State Change: PA: f.f.f.f, LA mask: 0x0000"),
+		CEC_Follower_Event.None,
+	)
+	testing.expect_value(
+		t,
+		cec_classify_follower_line("Event: State Change: PA: 2.1.0.0, LA mask: 0x0000"),
+		CEC_Follower_Event.PA_No_LA,
+	)
+	testing.expect_value(
+		t,
+		cec_classify_follower_line("Event: State Change: PA: 2.1.0.0, LA mask: 0x0010"),
+		CEC_Follower_Event.PA_Ready,
+	)
+}

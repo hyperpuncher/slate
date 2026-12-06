@@ -23,7 +23,7 @@ clay:
 # format odin and shell source files
 fmt:
 	odinfmt src -w
-	shfmt -w scripts packaging config/home/.local/bin/slate-cec
+	shfmt -w scripts packaging
 
 # type-check slate for host and arm64
 check:
@@ -65,7 +65,7 @@ bundle: (build "linux" "release")
 	sh packaging/linux/bundle.sh build/release/slate-linux-{{release_arch}}.tar.zst
 
 check-packaging:
-	shellcheck packaging/linux/*.sh scripts/sync-sysroot.sh scripts/install-odroid.sh config/home/.local/bin/slate-cec
+	shellcheck packaging/linux/*.sh scripts/sync-sysroot.sh scripts/install-odroid.sh
 	shellcheck --shell=bash --exclude=SC2034,SC2154 packaging/aur/slate-bin/PKGBUILD.in packaging/aur/slate-git/PKGBUILD
 
 # preview slate in a window on this pc

@@ -134,7 +134,10 @@ main :: proc() {
 	clay.SetMeasureTextFunction(clay_measure_text, &tr)
 
 	// Start with cursor hidden for TV usage; show only when mouse moves.
-	cec_start()
+	if !windowed {
+		cec_start()
+	}
+	defer cec_stop()
 
 	_ = sdl.HideCursor()
 	cursor_visible := false
