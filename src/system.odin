@@ -95,15 +95,3 @@ spawn_command :: proc(args: []string) -> (proc_handle: os.Process, ok: bool) {
 	p, err := start_process({command = cmd, stdout = os.stdout, stderr = os.stderr})
 	return p, err == nil
 }
-
-child_is_running :: proc(child: ^os.Process) -> bool {
-	if child.pid <= 0 {
-		return false
-	}
-	state, err := os.process_wait(child^, timeout = 0)
-	if err == .Timeout || (err == nil && !state.exited) {
-		return true
-	}
-	child^ = {}
-	return false
-}

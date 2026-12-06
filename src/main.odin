@@ -6,6 +6,7 @@ import "core:c"
 import "core:fmt"
 import "core:math"
 import "core:os"
+import "core:thread"
 import sdl "vendor:sdl3"
 
 CURSOR_IDLE_MS :: 2500
@@ -21,11 +22,25 @@ clay_error_handler :: proc "c" (err: clay.ErrorData) {
 	}
 }
 
-execute_action :: proc(st: ^UI_State, action: UI_Action, child: ^os.Process, now_ms: u64) {
+child_wait_thread :: proc(p: os.Process, exit_event: u32) {
+	_, _ = os.process_wait(p)
+	ev := sdl.Event {
+		type = sdl.EventType(exit_event),
+	}
+	_ = sdl.PushEvent(&ev)
+}
+
+execute_action :: proc(
+	st: ^UI_State,
+	action: UI_Action,
+	child_running: ^bool,
+	child_exit_event: u32,
+	now_ms: u64,
+) {
 	switch action {
 	case .None:
 	case .Launch_App:
-		if child.pid > 0 {
+		if child_running^ {
 			return
 		}
 		app := APPS[st.app_index]
@@ -35,7 +50,13 @@ execute_action :: proc(st: ^UI_State, action: UI_Action, child: ^os.Process, now
 			msg := fmt.bprintf(msg_buf[:], "%s not installed", app.cmd)
 			ui_set_toast(st, msg, now_ms)
 		} else {
-			child^ = p
+			child_running^ = true
+			_ = thread.create_and_start_with_poly_data2(
+				p,
+				child_exit_event,
+				child_wait_thread,
+				self_cleanup = true,
+			)
 		}
 	case .Reboot:
 		_, ok := spawn_command({"sudo", "-n", "/usr/bin/systemctl", "reboot"})
@@ -119,9 +140,11 @@ main :: proc() {
 	cursor_visible := false
 	cursor_last_move: u64 = 0
 
+	child_exit_event := sdl.RegisterEvents(1)
+	child_running := false
+
 	st: UI_State
 	clk := clock_now()
-	child: os.Process
 	running := true
 	needs_redraw := true
 
@@ -135,8 +158,8 @@ main :: proc() {
 			cursor_visible = false
 		}
 
-		// Update clock when minute changes
-		if clock_sync(&clk) {
+		// Update clock when minute changes (skip while hidden behind a child app)
+		if !child_running && clock_sync(&clk) {
 			needs_redraw = true
 		}
 
@@ -146,18 +169,10 @@ main :: proc() {
 			needs_redraw = true
 		}
 
-		// Poll running child app
-		was_running := child.pid > 0
-		still_running := child_is_running(&child)
-		if was_running && !still_running {
-			sdl.RaiseWindow(window)
-			needs_redraw = true
-		}
-
-		animating := ui_sync_focus_anim(&st, now_ms)
+		animating := !child_running && ui_sync_focus_anim(&st, now_ms)
 		win_flags := sdl.GetWindowFlags(window)
 		visible := (win_flags & {.HIDDEN, .MINIMIZED, .OCCLUDED}) == {}
-		if (needs_redraw || animating) && !still_running && visible {
+		if (needs_redraw || animating) && !child_running && visible {
 			win_w, win_h: c.int
 			sdl.GetWindowSize(window, &win_w, &win_h)
 			new_scale := sdl.GetWindowPixelDensity(window)
@@ -188,22 +203,19 @@ main :: proc() {
 			needs_redraw = animating
 		}
 
-		// Compute exact wait timeout from nearest future deadline
-		timeout_ms := clk.ms_to_next_min
-		if animating && !still_running && visible {
+		// Compute exact wait timeout from nearest future deadline (-1 sleeps while child app runs)
+		timeout_ms: i32 = child_running ? -1 : clk.ms_to_next_min
+		if animating && visible {
 			timeout_ms = 0
-		}
-		if still_running {
-			timeout_ms = min(timeout_ms, 250)
 		}
 		if cursor_visible {
 			rem :=
 				cursor_last_move + CURSOR_IDLE_MS > now_ms ? i32(cursor_last_move + CURSOR_IDLE_MS - now_ms) : 1
-			timeout_ms = min(timeout_ms, rem)
+			timeout_ms = timeout_ms < 0 ? rem : min(timeout_ms, rem)
 		}
 		if st.toast_len > 0 {
 			rem := st.toast_until > now_ms ? i32(st.toast_until - now_ms) : 1
-			timeout_ms = min(timeout_ms, rem)
+			timeout_ms = timeout_ms < 0 ? rem : min(timeout_ms, rem)
 		}
 
 		ev: sdl.Event
@@ -214,6 +226,11 @@ main :: proc() {
 		// Drain all queued events before rendering once
 		for {
 			now_ms = sdl.GetTicks()
+			if ev.type == sdl.EventType(child_exit_event) {
+				child_running = false
+				sdl.RaiseWindow(window)
+				needs_redraw = true
+			}
 			#partial switch ev.type {
 			case .QUIT:
 				running = false
@@ -273,7 +290,7 @@ main :: proc() {
 					}
 				}
 				if action != .None {
-					execute_action(&st, action, &child, now_ms)
+					execute_action(&st, action, &child_running, child_exit_event, now_ms)
 					needs_redraw = true
 				}
 
@@ -307,7 +324,7 @@ main :: proc() {
 					clay.SetPointerState({ev.button.x, ev.button.y}, true)
 					action, changed := ui_pointer_update(&st, true)
 					if action != .None {
-						execute_action(&st, action, &child, now_ms)
+						execute_action(&st, action, &child_running, child_exit_event, now_ms)
 					}
 					if changed || action != .None {
 						needs_redraw = true
