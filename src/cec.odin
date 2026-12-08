@@ -11,46 +11,6 @@ import "core:thread"
 import "core:time"
 
 @(private = "file")
-CEC_MAX_FDS :: 16
-@(private = "file")
-CEC_HOLD_DELAY :: 450 * time.Millisecond
-@(private = "file")
-CEC_HOLD_REPEAT :: 250 * time.Millisecond
-@(private = "file")
-CEC_POWER_DEBOUNCE :: 1500 * time.Millisecond
-@(private = "file")
-CEC_RECLAIM_DELAY :: 1 * time.Second
-@(private = "file")
-CEC_FOLLOWER_RETRY_DELAY :: 2 * time.Second
-@(private = "file")
-CEC_DEV_PATH :: "/dev/cec0"
-@(private = "file")
-CEC_PHYS_ADDR_INVALID :: u16(0xffff)
-// _IOR('a', 1, __u16) from <linux/cec.h>
-@(private = "file")
-CEC_ADAP_G_PHYS_ADDR :: u32((2 << 30) | (size_of(u16) << 16) | ('a' << 8) | 1)
-
-@(private = "file")
-CEC_Log_Addrs :: struct {
-	log_addr:      [4]u8,
-	log_addr_mask: u16,
-	_pad:          [86]u8,
-}
-#assert(size_of(CEC_Log_Addrs) == 92)
-// _IOR('a', 3, struct cec_log_addrs) from <linux/cec.h>
-@(private = "file")
-CEC_ADAP_G_LOG_ADDRS :: u32((2 << 30) | (size_of(CEC_Log_Addrs) << 16) | ('a' << 8) | 3)
-
-// TVs often finish booting and run their ARC/CEC handshake several seconds
-// after wake, which can switch an AVR from this source back to TV audio.
-// Re-asserting active source across a bounded wake window restores AVR audio
-// without fighting manual input switches later.
-@(private = "file")
-CEC_WAKE_REASSERT_INTERVAL :: 7 * time.Second
-@(private = "file")
-CEC_WAKE_REASSERT_COUNT :: 3
-
-@(private = "file")
 EV_KEY :: 1
 @(private = "file")
 KEY_MUTE :: 113
@@ -62,9 +22,119 @@ KEY_VOLUMEUP :: 115
 KEY_POWER :: 116
 @(private = "file")
 KEY_SLEEP :: 142
+@(private = "file")
+KEY_WAKEUP :: 143
 
 @(private = "file")
-Evdev_Event :: struct {
+CEC_DEV_PATH :: "/dev/cec0"
+@(private = "file")
+CEC_PHYS_ADDR_INVALID :: u16(0xffff)
+
+// Linux CEC UAPI ioctls (verified against <linux/cec.h>)
+@(private = "file")
+CEC_ADAP_G_PHYS_ADDR :: u32(0x80026101)
+@(private = "file")
+CEC_ADAP_G_LOG_ADDRS :: u32(0x805c6103)
+@(private = "file")
+CEC_ADAP_S_LOG_ADDRS :: u32(0xc05c6104)
+@(private = "file")
+CEC_TRANSMIT :: u32(0xc0386105)
+@(private = "file")
+CEC_RECEIVE :: u32(0xc0386106)
+@(private = "file")
+CEC_DQEVENT :: u32(0xc0506107)
+@(private = "file")
+CEC_S_MODE :: u32(0x40046109)
+
+@(private = "file")
+CEC_MODE_INITIATOR :: u32(0x01)
+@(private = "file")
+CEC_MODE_FOLLOWER :: u32(0x10)
+
+@(private = "file")
+CEC_LOG_ADDR_TV :: u8(0)
+@(private = "file")
+CEC_LOG_ADDR_AUDIOSYSTEM :: u8(5)
+@(private = "file")
+CEC_LOG_ADDR_UNREGISTERED :: u8(15)
+@(private = "file")
+CEC_LOG_ADDR_BROADCAST :: u8(15)
+@(private = "file")
+CEC_LOG_ADDR_INVALID :: u8(0xff)
+
+@(private = "file")
+CEC_LOG_ADDR_TYPE_PLAYBACK :: u8(3)
+@(private = "file")
+CEC_OP_PRIM_DEVTYPE_PLAYBACK :: u8(4)
+@(private = "file")
+CEC_OP_ALL_DEVTYPE_PLAYBACK :: u8(0x10)
+@(private = "file")
+CEC_OP_CEC_VERSION_1_4 :: u8(5)
+@(private = "file")
+CEC_VENDOR_ID_NONE :: u32(0xffffffff)
+
+@(private = "file")
+CEC_RX_STATUS_OK :: u8(0x01)
+@(private = "file")
+CEC_TX_STATUS_OK :: u8(0x01)
+@(private = "file")
+CEC_EVENT_STATE_CHANGE :: u32(1)
+
+// CEC opcodes and UI commands
+@(private = "file")
+CEC_MSG_IMAGE_VIEW_ON :: u8(0x04)
+@(private = "file")
+CEC_MSG_STANDBY :: u8(0x36)
+@(private = "file")
+CEC_MSG_USER_CONTROL_PRESSED :: u8(0x44)
+@(private = "file")
+CEC_MSG_USER_CONTROL_RELEASED :: u8(0x45)
+@(private = "file")
+CEC_MSG_ROUTING_CHANGE :: u8(0x80)
+@(private = "file")
+CEC_MSG_ACTIVE_SOURCE :: u8(0x82)
+@(private = "file")
+CEC_MSG_REQUEST_ACTIVE_SOURCE :: u8(0x85)
+@(private = "file")
+CEC_MSG_SET_STREAM_PATH :: u8(0x86)
+@(private = "file")
+CEC_MSG_GIVE_DEVICE_POWER_STATUS :: u8(0x8f)
+@(private = "file")
+CEC_MSG_REPORT_POWER_STATUS :: u8(0x90)
+
+@(private = "file")
+CEC_OP_POWER_STATUS_ON :: u8(0x00)
+@(private = "file")
+CEC_OP_POWER_STATUS_STANDBY :: u8(0x01)
+@(private = "file")
+CEC_OP_POWER_STATUS_TO_ON :: u8(0x02)
+
+@(private = "file")
+CEC_OP_UI_CMD_VOLUME_UP :: u8(0x41)
+@(private = "file")
+CEC_OP_UI_CMD_VOLUME_DOWN :: u8(0x42)
+@(private = "file")
+CEC_OP_UI_CMD_MUTE :: u8(0x43)
+
+@(private = "file")
+CEC_MAX_EVDEV :: 16
+@(private = "file")
+CEC_HOLD_INITIAL_DELAY :: 280 * time.Millisecond
+@(private = "file")
+CEC_HOLD_REPEAT_INTERVAL :: 150 * time.Millisecond
+@(private = "file")
+CEC_POWER_DEBOUNCE :: 1500 * time.Millisecond
+@(private = "file")
+CEC_WAKE_REASSERT_COUNT :: 4
+@(private = "file")
+CEC_WAKE_REASSERT_INTERVAL :: 1500 * time.Millisecond
+@(private = "file")
+CEC_RECLAIM_DELAY :: 1500 * time.Millisecond
+@(private = "file")
+CEC_STANDBY_APP_WAIT :: 1500 * time.Millisecond
+
+@(private = "file")
+Input_Event :: struct {
 	tv_sec:  c.long,
 	tv_usec: c.long,
 	type:    u16,
@@ -72,69 +142,141 @@ Evdev_Event :: struct {
 	value:   i32,
 }
 
-@(private = "file")
-Display_State :: struct {
-	output_buf: [64]u8,
-	output_len: int,
-	scale_buf:  [32]u8,
-	scale_len:  int,
+CEC_Msg :: struct {
+	tx_ts:            u64,
+	rx_ts:            u64,
+	len:              u32,
+	timeout:          u32,
+	sequence:         u32,
+	flags:            u32,
+	msg:              [16]u8,
+	reply:            u8,
+	rx_status:        u8,
+	tx_status:        u8,
+	tx_arb_lost_cnt:  u8,
+	tx_nack_cnt:      u8,
+	tx_low_drive_cnt: u8,
+	tx_error_cnt:     u8,
+	_pad:             u8,
+}
+#assert(size_of(CEC_Msg) == 56)
+#assert(offset_of(CEC_Msg, msg) == 32)
+#assert(offset_of(CEC_Msg, tx_status) == 50)
+
+CEC_Log_Addrs :: struct {
+	log_addr:            [4]u8,
+	log_addr_mask:       u16,
+	cec_version:         u8,
+	num_log_addrs:       u8,
+	vendor_id:           u32,
+	flags:               u32,
+	osd_name:            [15]u8,
+	primary_device_type: [4]u8,
+	log_addr_type:       [4]u8,
+	all_device_types:    [4]u8,
+	features:            [4][12]u8,
+}
+#assert(size_of(CEC_Log_Addrs) == 92)
+#assert(offset_of(CEC_Log_Addrs, osd_name) == 16)
+#assert(offset_of(CEC_Log_Addrs, features) == 43)
+
+CEC_Event_State_Change :: struct {
+	phys_addr:      u16,
+	log_addr_mask:  u16,
+	have_conn_info: u16,
 }
 
-CEC_Follower_Event :: enum {
+CEC_Event :: struct {
+	ts:    u64,
+	event: u32,
+	flags: u32,
+	data:  struct #raw_union {
+		state_change: CEC_Event_State_Change,
+		lost_msgs:    u32,
+		raw:          [16]u32,
+	},
+}
+#assert(size_of(CEC_Event) == 80)
+#assert(offset_of(CEC_Event, data) == 16)
+
+CEC_RX_Action :: enum {
 	None,
 	Standby,
 	Wake,
+	Report_Power_Status,
+	Report_Active_Source,
+}
+
+CEC_State_Action :: enum {
+	None,
 	PA_No_LA,
 	PA_Ready,
 }
 
 @(private = "file")
-CEC_Follower :: struct {
-	proc_handle: os.Process,
-	read_file:   ^os.File,
-	read_fd:     posix.FD,
-	line_buf:    [512]u8,
-	line_len:    int,
+Display_State :: struct {
+	output_buf: [64]u8,
+	output_len: int,
+	scale_buf:  [16]u8,
+	scale_len:  int,
 }
 
 @(private = "file")
-cec_follower_pid: i32
+Evdev_Slot :: struct {
+	index: int,
+	fd:    posix.FD,
+}
+
+@(private = "file")
+cec_stopping: bool
 
 cec_phys_addr_valid :: proc(pa: u16) -> bool {
 	return pa != 0 && pa != CEC_PHYS_ADDR_INVALID
 }
 
-cec_phys_addr_format :: proc(buf: []u8, pa: u16) -> string {
-	return fmt.bprintf(
-		buf,
-		"phys-addr=%x.%x.%x.%x",
-		(pa >> 12) & 0xf,
-		(pa >> 8) & 0xf,
-		(pa >> 4) & 0xf,
-		pa & 0xf,
-	)
-}
-
-cec_classify_follower_line :: proc(line: string) -> CEC_Follower_Event {
-	if strings.contains(line, "Power Status: Standby") ||
-	   strings.contains(line, "STANDBY (0x36)") {
+cec_classify_msg :: proc(msg: []u8, own_pa: u16) -> CEC_RX_Action {
+	if len(msg) < 2 {
+		return .None
+	}
+	src := (msg[0] >> 4) & 0xf
+	opcode := msg[1]
+	switch opcode {
+	case CEC_MSG_STANDBY:
 		return .Standby
-	}
-	if strings.contains(line, "Power Status: On") ||
-	   strings.contains(line, "SET_STREAM_PATH") ||
-	   strings.contains(line, "ROUTING_CHANGE") {
-		return .Wake
-	}
-	if idx := strings.index(line, "Event: State Change: PA: "); idx >= 0 {
-		rest := line[idx + len("Event: State Change: PA: "):]
-		if len(rest) > 0 && rest[0] >= '0' && rest[0] <= '9' {
-			if strings.contains(rest, "LA mask: 0x0000") {
-				return .PA_No_LA
+	case CEC_MSG_GIVE_DEVICE_POWER_STATUS:
+		return .Report_Power_Status
+	case CEC_MSG_REQUEST_ACTIVE_SOURCE:
+		return .Report_Active_Source
+	case CEC_MSG_REPORT_POWER_STATUS:
+		if src == CEC_LOG_ADDR_TV && len(msg) >= 3 && msg[2] == CEC_OP_POWER_STATUS_ON {
+			return .Wake
+		}
+	case CEC_MSG_SET_STREAM_PATH:
+		if len(msg) >= 4 {
+			target_pa := (u16(msg[2]) << 8) | u16(msg[3])
+			if !cec_phys_addr_valid(own_pa) || target_pa == own_pa {
+				return .Wake
 			}
-			return .PA_Ready
+		}
+	case CEC_MSG_ROUTING_CHANGE:
+		if len(msg) >= 6 {
+			new_pa := (u16(msg[4]) << 8) | u16(msg[5])
+			if !cec_phys_addr_valid(own_pa) || new_pa == own_pa {
+				return .Wake
+			}
 		}
 	}
 	return .None
+}
+
+cec_classify_state_change :: proc(sc: CEC_Event_State_Change) -> CEC_State_Action {
+	if !cec_phys_addr_valid(sc.phys_addr) {
+		return .None
+	}
+	if sc.log_addr_mask == 0 {
+		return .PA_No_LA
+	}
+	return .PA_Ready
 }
 
 wlr_randr_parse :: proc(text: string, preferred_output := "") -> (output: string, scale: string) {
@@ -190,34 +332,6 @@ wlr_randr_parse :: proc(text: string, preferred_output := "") -> (output: string
 }
 
 @(private = "file")
-cec_phys_addr :: proc(cached: ^u16) -> (u16, bool) {
-	if fd := posix.open(CEC_DEV_PATH, {.CLOEXEC}); fd >= 0 {
-		defer posix.close(fd)
-		pa: u16 = CEC_PHYS_ADDR_INVALID
-		if linux.ioctl(linux.Fd(fd), CEC_ADAP_G_PHYS_ADDR, uintptr(&pa)) == 0 &&
-		   cec_phys_addr_valid(pa) {
-			cached^ = pa
-			return pa, true
-		}
-	}
-	return cached^, cec_phys_addr_valid(cached^)
-}
-
-@(private = "file")
-cec_log_addr_mask :: proc() -> (u16, bool) {
-	fd := posix.open(CEC_DEV_PATH, {.CLOEXEC})
-	if fd < 0 {
-		return 0, false
-	}
-	defer posix.close(fd)
-	las: CEC_Log_Addrs
-	if linux.ioctl(linux.Fd(fd), CEC_ADAP_G_LOG_ADDRS, uintptr(&las)) != 0 {
-		return 0, false
-	}
-	return las.log_addr_mask, true
-}
-
-@(private = "file")
 deadline_ms :: proc(now, target: time.Tick) -> c.int {
 	rem := time.duration_milliseconds(time.tick_diff(now, target))
 	return rem > 0 ? c.int(rem) : 0
@@ -229,23 +343,25 @@ min_timeout :: proc(cur: c.int, candidate: c.int) -> c.int {
 }
 
 @(private = "file")
-cec_volume_cmd :: proc(code: u16) -> string {
+cec_volume_ui_cmd :: proc(code: u16) -> (u8, bool) {
 	switch code {
 	case KEY_VOLUMEUP:
-		return "ui-cmd=volume-up"
+		return CEC_OP_UI_CMD_VOLUME_UP, true
 	case KEY_VOLUMEDOWN:
-		return "ui-cmd=volume-down"
+		return CEC_OP_UI_CMD_VOLUME_DOWN, true
 	case KEY_MUTE:
-		return "ui-cmd=mute"
+		return CEC_OP_UI_CMD_MUTE, true
 	}
-	return ""
+	return 0, false
 }
 
 @(private = "file")
-run_quiet :: proc(cmd: []string) {
+run_quiet :: proc(cmd: []string) -> bool {
 	if p, err := start_process({command = cmd}); err == nil {
-		_, _ = os.process_wait(p)
+		state, werr := os.process_wait(p)
+		return werr == nil && state.exit_code == 0
 	}
+	return false
 }
 
 @(private = "file")
@@ -308,9 +424,9 @@ display_set_power :: proc(disp: ^Display_State, on: bool) {
 		out := string(disp.output_buf[:disp.output_len])
 		if disp.scale_len > 0 {
 			scale := string(disp.scale_buf[:disp.scale_len])
-			run_quiet({"wlr-randr", "--output", out, "--on", "--scale", scale})
+			_ = run_quiet({"wlr-randr", "--output", out, "--on", "--scale", scale})
 		} else {
-			run_quiet({"wlr-randr", "--output", out, "--on"})
+			_ = run_quiet({"wlr-randr", "--output", out, "--on"})
 		}
 	} else {
 		display_refresh(disp)
@@ -318,7 +434,7 @@ display_set_power :: proc(disp: ^Display_State, on: bool) {
 			return
 		}
 		out := string(disp.output_buf[:disp.output_len])
-		run_quiet({"wlr-randr", "--output", out, "--off"})
+		_ = run_quiet({"wlr-randr", "--output", out, "--off"})
 	}
 }
 
@@ -331,196 +447,289 @@ cec_osd_name :: proc(buf: []u8) -> string {
 }
 
 @(private = "file")
-cec_claim_la :: proc(osd_name: string) {
-	run_quiet({"cec-ctl", "--clear"})
-	run_quiet({"cec-ctl", "--playback", "--osd-name", osd_name})
+cec_open_rx :: proc() -> posix.FD {
+	fd := posix.open(CEC_DEV_PATH, {.RDWR, .NONBLOCK, .CLOEXEC})
+	if fd < 0 {
+		return -1
+	}
+	mode := CEC_MODE_INITIATOR | CEC_MODE_FOLLOWER
+	_ = linux.ioctl(linux.Fd(fd), CEC_S_MODE, uintptr(&mode))
+	return fd
 }
 
 @(private = "file")
-cec_ensure_la :: proc(cached_pa: ^u16, osd_name: string) {
-	if _, has_pa := cec_phys_addr(cached_pa); !has_pa {
-		return
-	}
-	if mask, ok := cec_log_addr_mask(); ok && mask == 0 {
-		cec_claim_la(osd_name)
-	}
+cec_open_tx :: proc() -> posix.FD {
+	return posix.open(CEC_DEV_PATH, {.RDWR, .CLOEXEC})
 }
 
 @(private = "file")
-cec_send_volume_to :: proc(target: string, extra: ..string) -> bool {
-	buf: [8]string
-	buf[0] = "cec-ctl"
-	buf[1] = "--skip-info"
-	buf[2] = "--to"
-	buf[3] = target
-	n := 4
-	for arg in extra {
-		if n < len(buf) {
-			buf[n] = arg
-			n += 1
+cec_get_phys_addr :: proc(fd: posix.FD, cached: ^u16) -> (u16, bool) {
+	if fd >= 0 {
+		pa: u16 = CEC_PHYS_ADDR_INVALID
+		if linux.ioctl(linux.Fd(fd), CEC_ADAP_G_PHYS_ADDR, uintptr(&pa)) == 0 &&
+		   cec_phys_addr_valid(pa) {
+			cached^ = pa
+			return pa, true
 		}
 	}
-	out, ok := run_capture(buf[:n])
-	return ok && !strings.contains(out, "Not Acknowledged")
+	return cached^, cec_phys_addr_valid(cached^)
 }
 
-// Prefer Audio System (5); fall back to TV (0) when no AVR/soundbar responds.
 @(private = "file")
-cec_send_volume :: proc(extra: ..string) -> string {
-	if cec_send_volume_to("5", ..extra) {
-		return "5"
+cec_get_log_addrs :: proc(fd: posix.FD) -> (mask: u16, own_la: u8, ok: bool) {
+	if fd < 0 {
+		return 0, CEC_LOG_ADDR_INVALID, false
 	}
-	_ = cec_send_volume_to("0", ..extra)
-	return "0"
+	las: CEC_Log_Addrs
+	if linux.ioctl(linux.Fd(fd), CEC_ADAP_G_LOG_ADDRS, uintptr(&las)) != 0 {
+		return 0, CEC_LOG_ADDR_INVALID, false
+	}
+	la := las.num_log_addrs > 0 ? las.log_addr[0] : CEC_LOG_ADDR_INVALID
+	return las.log_addr_mask, la, true
 }
 
 @(private = "file")
-cec_claim_active_source :: proc(cached_pa: ^u16, osd_name: string) {
-	cec_ensure_la(cached_pa, osd_name)
-	pa, ok := cec_phys_addr(cached_pa)
-	if !ok {
+cec_claim_la :: proc(fd: posix.FD, osd_name: string, own_la: ^u8) -> bool {
+	if fd < 0 {
+		return false
+	}
+	clear_las: CEC_Log_Addrs
+	_ = linux.ioctl(linux.Fd(fd), CEC_ADAP_S_LOG_ADDRS, uintptr(&clear_las))
+
+	las: CEC_Log_Addrs
+	las.cec_version = CEC_OP_CEC_VERSION_1_4
+	las.num_log_addrs = 1
+	las.vendor_id = CEC_VENDOR_ID_NONE
+	copy(las.osd_name[:len(las.osd_name) - 1], osd_name)
+	las.primary_device_type[0] = CEC_OP_PRIM_DEVTYPE_PLAYBACK
+	las.log_addr_type[0] = CEC_LOG_ADDR_TYPE_PLAYBACK
+	las.all_device_types[0] = CEC_OP_ALL_DEVTYPE_PLAYBACK
+	if linux.ioctl(linux.Fd(fd), CEC_ADAP_S_LOG_ADDRS, uintptr(&las)) != 0 {
+		return false
+	}
+	if las.log_addr_mask != 0 && las.num_log_addrs > 0 {
+		own_la^ = las.log_addr[0]
+		return true
+	}
+	return false
+}
+
+@(private = "file")
+cec_ensure_la :: proc(fd: posix.FD, cached_pa: ^u16, osd_name: string, own_la: ^u8) {
+	if _, has_pa := cec_get_phys_addr(fd, cached_pa); !has_pa {
 		return
 	}
-	pa_buf: [24]u8
-	run_quiet({"cec-ctl", "--skip-info", "--active-source", cec_phys_addr_format(pa_buf[:], pa)})
+	if mask, la, ok := cec_get_log_addrs(fd); ok {
+		if mask == 0 {
+			_ = cec_claim_la(fd, osd_name, own_la)
+		} else if la != CEC_LOG_ADDR_INVALID {
+			own_la^ = la
+		}
+	}
 }
 
 @(private = "file")
-cec_enter_standby :: proc(disp: ^Display_State, send_cec: bool) {
-	for app in APPS {
-		run_quiet({"pkill", "-TERM", "-x", app.cmd})
+cec_tx :: proc(fd: posix.FD, own_la: u8, dst: u8, payload: ..u8) -> bool {
+	if fd < 0 || len(payload) == 0 || len(payload) + 1 > 16 {
+		return false
 	}
-	run_quiet({"sudo", "-n", "/usr/bin/chvt", "1"})
+	src := own_la != CEC_LOG_ADDR_INVALID ? own_la : CEC_LOG_ADDR_UNREGISTERED
+	m: CEC_Msg
+	m.msg[0] = ((src & 0xf) << 4) | (dst & 0xf)
+	for b, i in payload {
+		m.msg[1 + i] = b
+	}
+	m.len = u32(1 + len(payload))
+	if linux.ioctl(linux.Fd(fd), CEC_TRANSMIT, uintptr(&m)) != 0 {
+		return false
+	}
+	return (m.tx_status & CEC_TX_STATUS_OK) != 0
+}
+
+@(private = "file")
+cec_tv_is_on :: proc(fd: posix.FD, own_la: u8) -> (on: bool, known: bool) {
+	if fd < 0 {
+		return false, false
+	}
+	src := own_la != CEC_LOG_ADDR_INVALID ? own_la : CEC_LOG_ADDR_UNREGISTERED
+	m: CEC_Msg
+	m.len = 2
+	m.timeout = 1000
+	m.msg[0] = ((src & 0xf) << 4) | CEC_LOG_ADDR_TV
+	m.msg[1] = CEC_MSG_GIVE_DEVICE_POWER_STATUS
+	m.reply = CEC_MSG_REPORT_POWER_STATUS
+	if linux.ioctl(linux.Fd(fd), CEC_TRANSMIT, uintptr(&m)) != 0 {
+		return false, false
+	}
+	if (m.rx_status & CEC_RX_STATUS_OK) == 0 || m.len < 3 {
+		return false, false
+	}
+	state := m.msg[2]
+	return state == CEC_OP_POWER_STATUS_ON || state == CEC_OP_POWER_STATUS_TO_ON, true
+}
+
+@(private = "file")
+cec_send_volume_press :: proc(fd: posix.FD, own_la: u8, ui_cmd: u8) -> u8 {
+	if cec_tx(fd, own_la, CEC_LOG_ADDR_AUDIOSYSTEM, CEC_MSG_USER_CONTROL_PRESSED, ui_cmd) {
+		return CEC_LOG_ADDR_AUDIOSYSTEM
+	}
+	_ = cec_tx(fd, own_la, CEC_LOG_ADDR_TV, CEC_MSG_USER_CONTROL_PRESSED, ui_cmd)
+	return CEC_LOG_ADDR_TV
+}
+
+@(private = "file")
+cec_tx_active_source :: proc(fd: posix.FD, own_la: u8, pa: u16) {
+	_ = cec_tx(fd, own_la, CEC_LOG_ADDR_BROADCAST, CEC_MSG_ACTIVE_SOURCE, u8(pa >> 8), u8(pa))
+}
+
+@(private = "file")
+cec_claim_active_source :: proc(fd: posix.FD, cached_pa: ^u16, osd_name: string, own_la: ^u8) {
+	cec_ensure_la(fd, cached_pa, osd_name, own_la)
+	if pa, ok := cec_get_phys_addr(fd, cached_pa); ok {
+		cec_tx_active_source(fd, own_la^, pa)
+	}
+}
+
+@(private = "file")
+any_app_running :: proc() -> bool {
+	for app in APPS {
+		if run_quiet({"pgrep", "-x", app.cmd}) {
+			return true
+		}
+	}
+	return false
+}
+
+@(private = "file")
+cec_enter_standby :: proc(fd: posix.FD, own_la: u8, disp: ^Display_State, send_cec: bool) {
+	killed_any := false
+	for app in APPS {
+		if run_quiet({"pkill", "-TERM", "-x", app.cmd}) {
+			killed_any = true
+		}
+	}
+	// Let KMS apps (leantube/xenon) release DRM master on VT7 before switching to VT1.
+	if killed_any {
+		deadline := time.tick_add(time.tick_now(), CEC_STANDBY_APP_WAIT)
+		for time.tick_diff(time.tick_now(), deadline) > 0 {
+			if !any_app_running() {
+				break
+			}
+			time.sleep(50 * time.Millisecond)
+		}
+	}
+	_ = run_quiet({"sudo", "-n", "/usr/bin/chvt", "1"})
 	if send_cec {
-		run_quiet({"cec-ctl", "--skip-info", "--to", "0", "--standby"})
+		_ = cec_tx(fd, own_la, CEC_LOG_ADDR_TV, CEC_MSG_STANDBY)
 	}
 	display_set_power(disp, false)
 }
 
 @(private = "file")
 cec_wake_tv :: proc(
+	fd: posix.FD,
 	cached_pa: ^u16,
 	disp: ^Display_State,
 	osd_name: string,
+	own_la: ^u8,
 	claim_playback: bool,
 ) {
-	if pa, ok := cec_phys_addr(cached_pa); ok {
-		pa_buf: [24]u8
-		pa_arg := cec_phys_addr_format(pa_buf[:], pa)
-		if claim_playback {
-			run_quiet(
-				{
-					"cec-ctl",
-					"--playback",
-					"--osd-name",
-					osd_name,
-					"--image-view-on",
-					"--active-source",
-					pa_arg,
-				},
-			)
-		} else {
-			run_quiet(
-				{
-					"cec-ctl",
-					"--skip-info",
-					"--to",
-					"0",
-					"--image-view-on",
-					"--active-source",
-					pa_arg,
-				},
-			)
-		}
-	} else if claim_playback {
-		run_quiet({"cec-ctl", "--playback", "--osd-name", osd_name, "--image-view-on"})
-	} else {
-		run_quiet({"cec-ctl", "--skip-info", "--to", "0", "--image-view-on"})
-	}
 	if claim_playback {
-		cec_ensure_la(cached_pa, osd_name)
+		cec_ensure_la(fd, cached_pa, osd_name, own_la)
+	} else if mask, la, ok := cec_get_log_addrs(fd); ok {
+		if mask != 0 && la != CEC_LOG_ADDR_INVALID {
+			own_la^ = la
+		} else {
+			own_la^ = CEC_LOG_ADDR_INVALID
+		}
+	}
+	_ = cec_tx(fd, own_la^, CEC_LOG_ADDR_TV, CEC_MSG_IMAGE_VIEW_ON)
+	if pa, ok := cec_get_phys_addr(fd, cached_pa); ok {
+		cec_tx_active_source(fd, own_la^, pa)
 	}
 	display_set_power(disp, true)
 }
 
 @(private = "file")
-cec_follower_start :: proc(f: ^CEC_Follower) -> bool {
-	f.read_fd = -1
-	f.line_len = 0
-
-	r, w, perr := os.pipe()
-	if perr != nil {
-		return false
-	}
-
-	p, err := start_process(
-		{command = {"stdbuf", "-oL", "cec-follower", "-n", "-s", "-m"}, stdout = w},
-	)
-	os.close(w)
-	if err != nil {
-		os.close(r)
-		return false
-	}
-
-	rfd := posix.FD(os.fd(r))
-	flags := posix.fcntl(rfd, .GETFL)
-	if flags >= 0 {
-		_ = posix.fcntl(rfd, .SETFL, flags | c.int(posix.O_NONBLOCK))
-	}
-	f.proc_handle = p
-	f.read_file = r
-	f.read_fd = rfd
-	sync.atomic_store(&cec_follower_pid, i32(p.pid))
-	return true
-}
-
-@(private = "file")
-cec_follower_close :: proc(f: ^CEC_Follower) {
-	sync.atomic_store(&cec_follower_pid, 0)
-	if f.read_file != nil {
-		os.close(f.read_file)
-		f.read_file = nil
-	}
-	f.read_fd = -1
-	f.line_len = 0
-	if f.proc_handle.pid > 0 {
-		_ = posix.kill(posix.pid_t(f.proc_handle.pid), .SIGTERM)
-		_, _ = os.process_wait(f.proc_handle)
-		f.proc_handle = {}
-	}
-}
-
-@(private = "file")
-evdev_open_all :: proc(pfds: []posix.pollfd) -> int {
-	n := 0
-	for i in 0 ..< min(CEC_MAX_FDS, len(pfds)) {
+evdev_sync :: proc(slots: ^[CEC_MAX_EVDEV]Evdev_Slot, count: ^int) {
+	for i in 0 ..< CEC_MAX_EVDEV {
+		already_open := false
+		for j in 0 ..< count^ {
+			if slots[j].index == i {
+				already_open = true
+				break
+			}
+		}
+		if already_open || count^ >= CEC_MAX_EVDEV {
+			continue
+		}
 		path := fmt.ctprintf("/dev/input/event%d", i)
 		fd := posix.open(path, {.NONBLOCK, .CLOEXEC})
-		if fd < 0 {continue}
-		pfds[n] = {
-			fd     = fd,
-			events = {.IN},
+		if fd < 0 {
+			continue
 		}
-		n += 1
+		slots[count^] = {
+			index = i,
+			fd    = fd,
+		}
+		count^ += 1
 	}
-	return n
+}
+
+@(private = "file")
+evdev_close_slot :: proc(slots: ^[CEC_MAX_EVDEV]Evdev_Slot, count: ^int, idx: int) {
+	posix.close(slots[idx].fd)
+	count^ -= 1
+	if idx < count^ {
+		slots[idx] = slots[count^]
+	}
+}
+
+@(private = "file")
+inotify_open_input :: proc() -> posix.FD {
+	fd, err := linux.inotify_init1({.NONBLOCK, .CLOEXEC})
+	if err != .NONE {
+		return -1
+	}
+	if _, werr := linux.inotify_add_watch(fd, "/dev/input", {.CREATE, .ATTRIB}); werr != .NONE {
+		posix.close(posix.FD(fd))
+		return -1
+	}
+	return posix.FD(fd)
 }
 
 @(private = "file")
 cec_loop :: proc() {
-	pfds: [CEC_MAX_FDS + 1]posix.pollfd
-	nfds := evdev_open_all(pfds[:CEC_MAX_FDS])
+	cec_rx := cec_open_rx()
+	defer if cec_rx >= 0 {posix.close(cec_rx)}
+
+	cec_fd := cec_open_tx()
+	defer if cec_fd >= 0 {posix.close(cec_fd)}
+
+	inotify_fd := inotify_open_input()
+	defer if inotify_fd >= 0 {posix.close(inotify_fd)}
+
+	slots: [CEC_MAX_EVDEV]Evdev_Slot
+	evdev_count := 0
+	evdev_sync(&slots, &evdev_count)
+	defer for i in 0 ..< evdev_count {posix.close(slots[i].fd)}
 
 	osd_buf: [16]u8
 	osd_name := cec_osd_name(osd_buf[:])
 
 	held_code: u16 = 0
-	vol_target := "5"
+	vol_target := CEC_LOG_ADDR_AUDIOSYSTEM
 	next_repeat: time.Tick
 	last_power: time.Tick
 
 	cached_pa: u16 = CEC_PHYS_ADDR_INVALID
-	_, _ = cec_phys_addr(&cached_pa)
+	_, _ = cec_get_phys_addr(cec_fd, &cached_pa)
+	own_la := CEC_LOG_ADDR_INVALID
+	la_mask, la, got_la := cec_get_log_addrs(cec_fd)
+	if got_la && la_mask != 0 {
+		own_la = la
+	}
+
 	disp: Display_State
 	display_refresh(&disp)
 
@@ -531,35 +740,22 @@ cec_loop :: proc() {
 	reclaim_at: time.Tick
 
 	// Claim logical address and wake TV on fresh boot (when no LA is claimed yet).
-	if mask, ok := cec_log_addr_mask(); ok && mask == 0 {
-		cec_wake_tv(&cached_pa, &disp, osd_name, claim_playback = true)
+	if got_la && la_mask == 0 {
+		cec_wake_tv(cec_fd, &cached_pa, &disp, osd_name, &own_la, claim_playback = true)
 		wake_left = CEC_WAKE_REASSERT_COUNT
 		next_wake = time.tick_add(time.tick_now(), CEC_WAKE_REASSERT_INTERVAL)
 	}
 
-	follower: CEC_Follower
-	follower.read_fd = -1
-	follower_retry_pending := false
-	follower_retry_at: time.Tick
-	if !cec_follower_start(&follower) {
-		follower_retry_pending = true
-		follower_retry_at = time.tick_add(time.tick_now(), CEC_FOLLOWER_RETRY_DELAY)
+	// Drain initial state-change event queued by kernel on open (O_NONBLOCK).
+	if cec_rx >= 0 {
+		ev: CEC_Event
+		for linux.ioctl(linux.Fd(cec_rx), CEC_DQEVENT, uintptr(&ev)) == 0 {}
 	}
 
-	for {
+	pfds: [CEC_MAX_EVDEV + 2]posix.pollfd
+
+	for !sync.atomic_load(&cec_stopping) {
 		free_all(context.temp_allocator)
-
-		poll_count := nfds
-		follower_idx := -1
-		if follower.read_fd >= 0 {
-			follower_idx = poll_count
-			pfds[follower_idx] = {
-				fd     = follower.read_fd,
-				events = {.IN},
-			}
-			poll_count += 1
-		}
-
 		now := time.tick_now()
 		timeout: c.int = -1
 		if held_code != 0 {
@@ -571,137 +767,201 @@ cec_loop :: proc() {
 		if reclaim_pending {
 			timeout = min_timeout(timeout, deadline_ms(now, reclaim_at))
 		}
-		if follower_retry_pending {
-			timeout = min_timeout(timeout, deadline_ms(now, follower_retry_at))
-		}
-		if poll_count == 0 && timeout < 0 {
-			time.sleep(2 * time.Second)
-			nfds = evdev_open_all(pfds[:CEC_MAX_FDS])
-			continue
-		}
 
-		r := posix.poll(raw_data(pfds[:]), posix.nfds_t(poll_count), timeout)
-		if r < 0 {
-			time.sleep(100 * time.Millisecond)
-			continue
-		}
-
-		// Handle evdev remote keys
-		for i in 0 ..< nfds {
-			if (.ERR in pfds[i].revents) ||
-			   (.HUP in pfds[i].revents) ||
-			   (.NVAL in pfds[i].revents) {
-				for j in 0 ..< nfds {posix.close(pfds[j].fd)}
-				nfds = evdev_open_all(pfds[:CEC_MAX_FDS])
-				held_code = 0
-				break
+		total := 0
+		for i in 0 ..< evdev_count {
+			pfds[total] = {
+				fd     = slots[i].fd,
+				events = {.IN},
 			}
-			if !(.IN in pfds[i].revents) {continue}
+			total += 1
+		}
+		cec_idx := -1
+		if cec_rx >= 0 {
+			cec_idx = total
+			pfds[total] = {
+				fd     = cec_rx,
+				events = {.IN, .PRI},
+			}
+			total += 1
+		}
+		inotify_idx := -1
+		if inotify_fd >= 0 {
+			inotify_idx = total
+			pfds[total] = {
+				fd     = inotify_fd,
+				events = {.IN},
+			}
+			total += 1
+		}
 
-			ev: Evdev_Event
-			for posix.read(pfds[i].fd, cast([^]u8)&ev, size_of(Evdev_Event)) ==
-			    size_of(Evdev_Event) {
-				if ev.type != EV_KEY {continue}
-				if (ev.code == KEY_POWER || ev.code == KEY_SLEEP) && ev.value == 1 {
-					power_now := time.tick_now()
-					if last_power == {} ||
-					   time.tick_diff(last_power, power_now) >= CEC_POWER_DEBOUNCE {
-						last_power = power_now
-						if in_standby {
+		if total == 0 {
+			time.sleep(250 * time.Millisecond)
+			continue
+		}
+
+		_ = posix.poll(raw_data(pfds[:]), posix.nfds_t(total), timeout)
+
+		// Handle evdev key events (iterate backwards so closed slots can swap-remove cleanly)
+		for i := evdev_count - 1; i >= 0; i -= 1 {
+			rev := pfds[i].revents
+			if (.ERR in rev) || (.HUP in rev) || (.NVAL in rev) {
+				evdev_close_slot(&slots, &evdev_count, i)
+				continue
+			}
+			if !(.IN in rev) {
+				continue
+			}
+			ev: Input_Event
+			for {
+				n := posix.read(slots[i].fd, ([^]u8)(&ev), size_of(ev))
+				if n != size_of(ev) {
+					if n < 0 && posix.errno() == .ENODEV {
+						evdev_close_slot(&slots, &evdev_count, i)
+					}
+					break
+				}
+				if ev.type != EV_KEY {
+					continue
+				}
+				if ev.code == KEY_POWER || ev.code == KEY_SLEEP || ev.code == KEY_WAKEUP {
+					if ev.value == 1 {
+						press_now := time.tick_now()
+						if time.tick_diff(last_power, press_now) < CEC_POWER_DEBOUNCE {
+							continue
+						}
+						last_power = press_now
+						want_wake := ev.code == KEY_WAKEUP
+						if ev.code == KEY_POWER {
+							if tv_on, known := cec_tv_is_on(cec_fd, own_la); known {
+								want_wake = !tv_on
+							} else {
+								want_wake = in_standby || own_la == CEC_LOG_ADDR_INVALID
+							}
+						}
+						if want_wake {
 							in_standby = false
-							cec_wake_tv(&cached_pa, &disp, osd_name, claim_playback = false)
+							cec_wake_tv(
+								cec_fd,
+								&cached_pa,
+								&disp,
+								osd_name,
+								&own_la,
+								claim_playback = false,
+							)
 							wake_left = CEC_WAKE_REASSERT_COUNT
 							next_wake = time.tick_add(time.tick_now(), CEC_WAKE_REASSERT_INTERVAL)
 						} else {
 							in_standby = true
 							wake_left = 0
 							reclaim_pending = false
-							cec_enter_standby(&disp, send_cec = true)
+							cec_enter_standby(cec_fd, own_la, &disp, send_cec = true)
 						}
 					}
 					continue
 				}
-
-				cmd := cec_volume_cmd(ev.code)
-				if cmd == "" {continue}
+				ui_cmd, is_vol := cec_volume_ui_cmd(ev.code)
+				if !is_vol {
+					continue
+				}
 				if ev.value == 1 {
 					if ev.code == KEY_MUTE {
-						_ = cec_send_volume(
-							"--user-control-pressed",
-							cmd,
-							"--user-control-released",
-						)
+						target := cec_send_volume_press(cec_fd, own_la, ui_cmd)
+						_ = cec_tx(cec_fd, own_la, target, CEC_MSG_USER_CONTROL_RELEASED)
 					} else {
+						vol_target = cec_send_volume_press(cec_fd, own_la, ui_cmd)
 						held_code = ev.code
-						vol_target = cec_send_volume("--user-control-pressed", cmd)
-						next_repeat = time.tick_add(time.tick_now(), CEC_HOLD_DELAY)
+						next_repeat = time.tick_add(time.tick_now(), CEC_HOLD_INITIAL_DELAY)
 					}
 				} else if ev.value == 0 && ev.code == held_code {
 					held_code = 0
-					_ = cec_send_volume_to(vol_target, "--user-control-released")
+					_ = cec_tx(cec_fd, own_la, vol_target, CEC_MSG_USER_CONTROL_RELEASED)
 				}
 			}
 		}
 
-		// Handle cec-follower output lines
-		if follower_idx >= 0 && follower.read_fd >= 0 {
-			rev := pfds[follower_idx].revents
-			follower_dead := (.ERR in rev) || (.HUP in rev) || (.NVAL in rev)
+		// Handle hotplugged input devices
+		if inotify_idx >= 0 && (.IN in pfds[inotify_idx].revents) {
+			buf: [512]u8
+			for posix.read(inotify_fd, raw_data(buf[:]), len(buf)) > 0 {}
+			evdev_sync(&slots, &evdev_count)
+		}
+
+		// Handle direct /dev/cec0 events and incoming CEC messages (non-blocking)
+		if cec_idx >= 0 {
+			rev := pfds[cec_idx].revents
+			if .PRI in rev {
+				ev: CEC_Event
+				for linux.ioctl(linux.Fd(cec_rx), CEC_DQEVENT, uintptr(&ev)) == 0 {
+					if ev.event != CEC_EVENT_STATE_CHANGE {
+						continue
+					}
+					sc := ev.data.state_change
+					if cec_phys_addr_valid(sc.phys_addr) {
+						cached_pa = sc.phys_addr
+					}
+					switch cec_classify_state_change(sc) {
+					case .None:
+					case .PA_No_LA:
+						reclaim_pending = true
+						reclaim_at = time.tick_add(time.tick_now(), CEC_RECLAIM_DELAY)
+					case .PA_Ready:
+						if _, la, ok := cec_get_log_addrs(cec_fd);
+						   ok && la != CEC_LOG_ADDR_INVALID {
+							own_la = la
+						}
+						in_standby = false
+						display_set_power(&disp, true)
+					}
+				}
+			}
 			if .IN in rev {
-				chunk: [512]u8
-				for {
-					n := posix.read(follower.read_fd, raw_data(chunk[:]), len(chunk))
-					if n <= 0 {
-						if n == 0 {
-							follower_dead = true
-						}
-						break
-					}
-					for b in chunk[:n] {
-						if b == '\n' {
-							line := string(follower.line_buf[:follower.line_len])
-							follower.line_len = 0
-							switch cec_classify_follower_line(line) {
-							case .None:
-							case .Standby:
-								if !in_standby {
-									in_standby = true
-									wake_left = 0
-									reclaim_pending = false
-									cec_enter_standby(&disp, send_cec = false)
-								}
-							case .Wake, .PA_Ready:
-								in_standby = false
-								display_set_power(&disp, true)
-							case .PA_No_LA:
-								reclaim_pending = true
-								reclaim_at = time.tick_add(time.tick_now(), CEC_RECLAIM_DELAY)
+				m: CEC_Msg
+				for linux.ioctl(linux.Fd(cec_rx), CEC_RECEIVE, uintptr(&m)) == 0 {
+					if m.len >= 2 {
+						src := (m.msg[0] >> 4) & 0xf
+						switch cec_classify_msg(m.msg[:m.len], cached_pa) {
+						case .None:
+						case .Standby:
+							if !in_standby {
+								in_standby = true
+								wake_left = 0
+								reclaim_pending = false
+								cec_enter_standby(cec_fd, own_la, &disp, send_cec = false)
 							}
-						} else if b != '\r' && follower.line_len < len(follower.line_buf) {
-							follower.line_buf[follower.line_len] = b
-							follower.line_len += 1
+						case .Wake:
+							in_standby = false
+							display_set_power(&disp, true)
+						case .Report_Power_Status:
+							status :=
+								in_standby ? CEC_OP_POWER_STATUS_STANDBY : CEC_OP_POWER_STATUS_ON
+							_ = cec_tx(cec_fd, own_la, src, CEC_MSG_REPORT_POWER_STATUS, status)
+						case .Report_Active_Source:
+							if !in_standby {
+								if pa, ok := cec_get_phys_addr(cec_fd, &cached_pa); ok {
+									cec_tx_active_source(cec_fd, own_la, pa)
+								}
+							}
 						}
 					}
+					m = {}
 				}
 			}
-			if follower_dead {
-				cec_follower_close(&follower)
-				follower_retry_pending = true
-				follower_retry_at = time.tick_add(time.tick_now(), CEC_FOLLOWER_RETRY_DELAY)
+		}
+
+		now = time.tick_now()
+
+		// Re-send held volume command while button is kept pressed
+		if held_code != 0 && time.tick_diff(now, next_repeat) <= 0 {
+			if ui_cmd, ok := cec_volume_ui_cmd(held_code); ok {
+				_ = cec_tx(cec_fd, own_la, vol_target, CEC_MSG_USER_CONTROL_PRESSED, ui_cmd)
+				next_repeat = time.tick_add(time.tick_now(), CEC_HOLD_REPEAT_INTERVAL)
 			}
 		}
 
-		// Process scheduled deadlines
-		if held_code != 0 && time.tick_diff(time.tick_now(), next_repeat) <= 0 {
-			if cmd := cec_volume_cmd(held_code); cmd != "" {
-				_ = cec_send_volume_to(vol_target, "--user-control-pressed", cmd)
-			}
-			next_repeat = time.tick_add(time.tick_now(), CEC_HOLD_REPEAT)
-		}
-
-		if reclaim_pending && time.tick_diff(time.tick_now(), reclaim_at) <= 0 {
+		if reclaim_pending && time.tick_diff(now, reclaim_at) <= 0 {
 			reclaim_pending = false
-			cec_ensure_la(&cached_pa, osd_name)
+			cec_ensure_la(cec_fd, &cached_pa, osd_name, &own_la)
 			if !in_standby {
 				display_set_power(&disp, true)
 			}
@@ -710,18 +970,10 @@ cec_loop :: proc() {
 		if wake_left > 0 {
 			if in_standby {
 				wake_left = 0
-			} else if time.tick_diff(time.tick_now(), next_wake) <= 0 {
-				cec_claim_active_source(&cached_pa, osd_name)
+			} else if time.tick_diff(now, next_wake) <= 0 {
+				cec_claim_active_source(cec_fd, &cached_pa, osd_name, &own_la)
 				wake_left -= 1
 				next_wake = time.tick_add(time.tick_now(), CEC_WAKE_REASSERT_INTERVAL)
-			}
-		}
-
-		if follower_retry_pending && time.tick_diff(time.tick_now(), follower_retry_at) <= 0 {
-			if cec_follower_start(&follower) {
-				follower_retry_pending = false
-			} else {
-				follower_retry_at = time.tick_add(time.tick_now(), CEC_FOLLOWER_RETRY_DELAY)
 			}
 		}
 	}
@@ -729,12 +981,10 @@ cec_loop :: proc() {
 
 cec_start :: proc() {
 	if !os.exists(CEC_DEV_PATH) {return}
+	sync.atomic_store(&cec_stopping, false)
 	_ = thread.create_and_start(cec_loop, self_cleanup = true)
 }
 
 cec_stop :: proc() {
-	pid := sync.atomic_exchange(&cec_follower_pid, 0)
-	if pid > 0 {
-		_ = posix.kill(posix.pid_t(pid), .SIGTERM)
-	}
+	sync.atomic_store(&cec_stopping, true)
 }
