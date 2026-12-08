@@ -836,7 +836,11 @@ cec_loop :: proc() {
 							if tv_on, known := cec_tv_is_on(cec_fd, own_la); known {
 								want_wake = !tv_on
 							} else {
-								want_wake = in_standby || own_la == CEC_LOG_ADDR_INVALID
+								mask, _, ok := cec_get_log_addrs(cec_fd)
+								want_wake =
+									in_standby ||
+									own_la == CEC_LOG_ADDR_INVALID ||
+									(ok && mask == 0)
 							}
 						}
 						if want_wake {
@@ -897,6 +901,9 @@ cec_loop :: proc() {
 						continue
 					}
 					sc := ev.data.state_change
+					if sc.log_addr_mask == 0 {
+						own_la = CEC_LOG_ADDR_INVALID
+					}
 					if cec_phys_addr_valid(sc.phys_addr) {
 						cached_pa = sc.phys_addr
 					}

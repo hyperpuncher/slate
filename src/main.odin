@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:math"
 import "core:os"
 import "core:thread"
+import "core:time"
 import sdl "vendor:sdl3"
 
 CURSOR_IDLE_MS :: 2500
@@ -79,10 +80,19 @@ main :: proc() {
 		}
 	}
 
+	// Start CEC listener before video init so remote power works even if HDMI is off.
+	if !windowed {
+		cec_start()
+	}
+	defer cec_stop()
+
 	_ = sdl.SetAppMetadata("slate", "0.1.0", "slate")
-	if !sdl.Init({.VIDEO}) {
-		fmt.eprintln("slate: SDL_Init failed:", sdl.GetError())
-		os.exit(1)
+	for !sdl.Init({.VIDEO}) {
+		if windowed {
+			fmt.eprintln("slate: SDL_Init failed:", sdl.GetError())
+			os.exit(1)
+		}
+		time.sleep(500 * time.Millisecond)
 	}
 	defer sdl.Quit()
 
@@ -134,11 +144,6 @@ main :: proc() {
 	clay.SetMeasureTextFunction(clay_measure_text, &tr)
 
 	// Start with cursor hidden for TV usage; show only when mouse moves.
-	if !windowed {
-		cec_start()
-	}
-	defer cec_stop()
-
 	_ = sdl.HideCursor()
 	cursor_visible := false
 	cursor_last_move: u64 = 0
