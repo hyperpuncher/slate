@@ -45,52 +45,62 @@ if [ ! -d "$uapi_inc/linux" ] && [ -d ".cache/kernel/linux-7.3.4" ]; then
 fi
 
 extra_cflags="--target=aarch64-unknown-linux-gnu --sysroot=$sysroot -I$(realpath "$uapi_inc")/include"
-extra_ldflags="--target=aarch64-unknown-linux-gnu -fuse-ld=lld --sysroot=$sysroot -L$sysroot/usr/lib"
-
-rm -rf "$build_dir" "$stage"
-mkdir -p "$build_dir" "$stage"
+extra_ldflags="--target=aarch64-unknown-linux-gnu -fuse-ld=lld --sysroot=$sysroot -L$sysroot/usr/lib -Wl,-rpath,/opt/ffmpeg-amlogic/lib"
 
 src_abs="$(realpath "$src")"
 pkgcfg_abs="$(realpath "$pkgcfg")"
 stage_abs="$(realpath "$stage")"
 
-pushd "$build_dir" >/dev/null
-"$src_abs/configure" \
-	--prefix=/opt/ffmpeg-amlogic \
-	--enable-cross-compile \
-	--arch=aarch64 \
-	--target-os=linux \
-	--cc="clang" \
-	--cxx="clang++" \
-	--ld="clang" \
-	--ar="llvm-ar" \
-	--nm="llvm-nm" \
-	--ranlib="llvm-ranlib" \
-	--strip="llvm-strip" \
-	--pkg-config="$pkgcfg_abs" \
-	--extra-cflags="$extra_cflags" \
-	--extra-ldflags="$extra_ldflags" \
-	--enable-gpl \
-	--enable-version3 \
-	--enable-nonfree \
-	--enable-shared \
-	--disable-static \
-	--disable-doc \
-	--disable-debug \
-	--enable-neon \
-	--enable-pic \
-	--enable-libdrm \
-	--enable-libudev \
-	--enable-v4l2-request \
-	--enable-v4l2_m2m \
-	--enable-libdav1d \
-	--enable-openssl \
-	--enable-zlib \
+configure_args=(
+	--prefix=/opt/ffmpeg-amlogic
+	--enable-cross-compile
+	--arch=aarch64
+	--target-os=linux
+	--cc="clang"
+	--cxx="clang++"
+	--ld="clang"
+	--ar="llvm-ar"
+	--nm="llvm-nm"
+	--ranlib="llvm-ranlib"
+	--strip="llvm-strip"
+	--pkg-config="$pkgcfg_abs"
+	--extra-cflags="$extra_cflags"
+	--extra-ldflags="$extra_ldflags"
+	--enable-gpl
+	--enable-version3
+	--enable-shared
+	--disable-static
+	--disable-doc
+	--disable-debug
+	--enable-neon
+	--enable-pic
+	--enable-libdrm
+	--enable-libudev
+	--enable-v4l2-request
+	--enable-v4l2_m2m
+	--enable-libdav1d
+	--enable-openssl
+	--enable-zlib
 	--enable-bzlib
+)
 
+cfg_hash="$(printf '%s\n' "$rev" "${configure_args[@]}" | sha256sum | awk '{print $1}')"
+
+if [ ! -f "$build_dir/.configure-hash" ] || [ "$(cat "$build_dir/.configure-hash")" != "$cfg_hash" ]; then
+	rm -rf "$build_dir"
+	mkdir -p "$build_dir"
+	pushd "$build_dir" >/dev/null
+	"$src_abs/configure" "${configure_args[@]}"
+	popd >/dev/null
+	printf '%s\n' "$cfg_hash" >"$build_dir/.configure-hash"
+fi
+
+rm -rf "$stage"
+mkdir -p "$stage"
+pushd "$build_dir" >/dev/null
 make -j"$(nproc)"
 make DESTDIR="$stage_abs" install
 popd >/dev/null
 
 echo "staged ffmpeg-amlogic -> $stage/opt/ffmpeg-amlogic"
-ls -lh "$stage/opt/ffmpeg-amlogic/lib/"*.so* | head -n 20
+du -sh "$stage/opt/ffmpeg-amlogic"

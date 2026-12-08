@@ -43,7 +43,8 @@ ssh "$target" '
 		usr/lib/liblzma.so* \
 		usr/lib/libnfs.so* \
 		usr/lib/libass.so* \
-		usr/lib/libmpv.so* \
+		opt/ffmpeg-amlogic/lib/libmpv.so* \
+		opt/ffmpeg-amlogic/include \
 		usr/lib/libplacebo.so* \
 		usr/lib/libwayland-*.so* \
 		usr/lib/libEGL*.so* \

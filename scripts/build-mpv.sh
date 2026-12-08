@@ -23,13 +23,22 @@ if [ ! -f "$tarball" ]; then
 	mv "$tarball.part" "$tarball"
 fi
 
-if [ ! -d "$src" ]; then
+patches=(
+	config/patches/mpv-v4l2request.patch
+	config/patches/mpv-dts-hd-resume.patch
+	config/patches/mpv-gpu-osd.patch
+)
+patch_hash="$(sha256sum "${patches[@]}" | sha256sum | awk '{print $1}')"
+
+if [ ! -f "$src/.patched-hash" ] || [ "$(cat "$src/.patched-hash")" != "$patch_hash" ]; then
+	rm -rf "$src"
 	echo "extracting mpv ..."
 	tar -xzf "$tarball" -C "$work"
-	patch -d "$src" -p1 -s --batch <config/patches/mpv-v4l2request.patch
-	patch -d "$src" -p1 -s --batch <config/patches/mpv-dts-hd-resume.patch
-	patch -d "$src" -p1 -s --batch <config/patches/mpv-meson-linear-osd.patch
-	patch -d "$src" -p1 -s --batch <config/patches/mpv-gpu-osd.patch
+	for p in "${patches[@]}"; do
+		echo "applying $p ..."
+		patch -d "$src" -p1 -s --batch <"$p"
+	done
+	printf '%s\n' "$patch_hash" >"$src/.patched-hash"
 fi
 
 # Patch staged ffmpeg .pc files' prefix copy in .cache/mpv/pc so pkg-config resolves to staged path
