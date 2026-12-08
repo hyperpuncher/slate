@@ -1,0 +1,118 @@
+# Maintainer: hyperpuncher
+pkgbase=slate-odroid-stack
+read -ra pkgname <<<"${SLATE_PKGS:-linux-amlogic ffmpeg-amlogic slate-odroid}"
+pkgver=${SLATE_PKGVER:-2026.12.08}
+pkgrel=${SLATE_PKGREL:-1}
+arch=('aarch64')
+url='https://github.com/hyperpuncher/slate'
+license=('GPL-2.0-only')
+options=('!strip' '!debug' '!emptydirs')
+
+package_linux-amlogic() {
+	pkgdesc='Amlogic G12B Linux 7.3.4 kernel with amvdec, HDR10, HBR audio, and AFBC/HDMI PHY fixes'
+	provides=('linux-amlogic=7.3.4')
+	backup=('boot/extlinux/extlinux.conf')
+
+	local root="${SLATE_ROOT:?SLATE_ROOT must be set}"
+	local stage="$root/.cache/kernel/stage"
+	[ -f "$stage/boot/Image-amlogic" ] || {
+		echo "error: staged kernel missing; run 'just build-kernel' first" >&2
+		return 1
+	}
+
+	install -dm755 "$pkgdir/boot" "$pkgdir/usr/lib"
+	cp -a "$stage/boot/." "$pkgdir/boot/"
+	cp -a "$stage/usr/lib/." "$pkgdir/usr/lib/"
+	install -Dm644 "$root/config/boot/extlinux.conf" "$pkgdir/boot/extlinux/extlinux.conf"
+}
+
+package_ffmpeg-amlogic() {
+	pkgdesc='V4L2-request FFmpeg and patched mpv/libmpv for Amlogic G12B under /opt/ffmpeg-amlogic'
+	provides=('ffmpeg-amlogic=9.0.2')
+	depends=(
+		'alsa-lib'
+		'bzip2'
+		'curl'
+		'dav1d'
+		'glibc'
+		'lcms2'
+		'libass'
+		'libdisplay-info'
+		'libdrm'
+		'libglvnd'
+		'libpipewire'
+		'libplacebo'
+		'libxkbcommon'
+		'mesa'
+		'openssl'
+		'systemd-libs'
+		'uchardet'
+		'wayland'
+		'zimg'
+		'zlib'
+	)
+
+	local root="${SLATE_ROOT:?SLATE_ROOT must be set}"
+	local stage="$root/.cache/ffmpeg/stage"
+	[ -x "$stage/opt/ffmpeg-amlogic/bin/mpv" ] || {
+		echo "error: staged ffmpeg/mpv missing; run 'just build-ffmpeg && just build-mpv' first" >&2
+		return 1
+	}
+
+	install -dm755 "$pkgdir/opt"
+	cp -a "$stage/opt/ffmpeg-amlogic" "$pkgdir/opt/ffmpeg-amlogic"
+	install -Dm644 "$root/config/alsa/axg-sound-card.conf" \
+		"$pkgdir/usr/share/alsa/cards/axg-sound-card.conf"
+}
+
+package_slate-odroid() {
+	pkgdesc='ODROID-N2 TV system configs and runtime stack for slate'
+	license=('MIT')
+	install=slate-odroid.install
+	depends=(
+		'ffmpeg-amlogic'
+		'kanshi'
+		'labwc'
+		'libjpeg-turbo'
+		'libnfs'
+		'linux-amlogic'
+		'mesa'
+		'noto-fonts'
+		'noto-fonts-cjk'
+		'noto-fonts-emoji'
+		'pipewire'
+		'pipewire-alsa'
+		'pipewire-pulse'
+		'sdl3'
+		'sdl3_image'
+		'sdl3_ttf'
+		'wireplumber'
+		'wlr-randr'
+	)
+
+	local root="${SLATE_ROOT:?SLATE_ROOT must be set}"
+	local cfg="$root/config"
+
+	install -Dm755 "$cfg/slate/labwc/autostart" "$pkgdir/etc/slate/labwc/autostart"
+	install -Dm644 "$cfg/slate/labwc/environment" "$pkgdir/etc/slate/labwc/environment"
+	install -Dm644 "$cfg/slate/labwc/rc.xml" "$pkgdir/etc/slate/labwc/rc.xml"
+	install -Dm644 "$cfg/slate/kanshi.conf" "$pkgdir/etc/slate/kanshi.conf"
+	install -Dm644 "$cfg/slate/profile.sh" "$pkgdir/etc/profile.d/slate.sh"
+
+	install -Dm644 "$cfg/systemd/getty@tty1.service.d/autologin.conf" \
+		"$pkgdir/etc/systemd/system/getty@tty1.service.d/autologin.conf"
+	install -Dm644 "$cfg/systemd/journald.conf.d/volatile.conf" \
+		"$pkgdir/etc/systemd/journald.conf.d/volatile.conf"
+	install -Dm644 "$cfg/systemd/logind.conf.d/power-key.conf" \
+		"$pkgdir/etc/systemd/logind.conf.d/power-key.conf"
+	install -dm750 "$pkgdir/etc/sudoers.d"
+	install -Dm440 "$cfg/sudoers/slate-power" "$pkgdir/etc/sudoers.d/zz-slate-power"
+
+	install -Dm644 "$cfg/ucm2/Amlogic/odroid-n2/odroid-n2.conf" \
+		"$pkgdir/usr/share/alsa/ucm2/Amlogic/odroid-n2/odroid-n2.conf"
+	install -Dm644 "$cfg/ucm2/Amlogic/odroid-n2/HiFi.conf" \
+		"$pkgdir/usr/share/alsa/ucm2/Amlogic/odroid-n2/HiFi.conf"
+	install -dm755 "$pkgdir/usr/share/alsa/ucm2/conf.d/axg-sound-card"
+	ln -sfn ../../Amlogic/odroid-n2/odroid-n2.conf \
+		"$pkgdir/usr/share/alsa/ucm2/conf.d/axg-sound-card/ODROID-N2.conf"
+}

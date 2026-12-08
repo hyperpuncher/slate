@@ -65,8 +65,8 @@ bundle: (build "linux" "release")
 	sh packaging/linux/bundle.sh build/release/slate-linux-{{release_arch}}.tar.zst
 
 check-packaging:
-	shellcheck packaging/linux/*.sh scripts/sync-sysroot.sh scripts/install-odroid.sh
-	shellcheck --shell=bash --exclude=SC2034,SC2154 packaging/aur/slate-bin/PKGBUILD.in packaging/aur/slate-git/PKGBUILD
+	shellcheck packaging/linux/*.sh scripts/*.sh config/slate/labwc/autostart config/slate/profile.sh
+	shellcheck --shell=bash --exclude=SC2034,SC2154 packaging/aur/slate-bin/PKGBUILD.in packaging/aur/slate-git/PKGBUILD packaging/odroid/PKGBUILD packaging/odroid/slate-odroid.install
 
 # preview slate in a window on this pc
 dev: build
@@ -131,24 +131,9 @@ bootstrap target=host:
 setup target=host:
 	./scripts/setup.sh "{{target}}"
 
-# install display, audio, and media packages
-install-stack target=host:
-	ssh -t "{{target}}" 'sudo pacman -S --needed \
-		mesa labwc kanshi wlr-randr noto-fonts noto-fonts-cjk noto-fonts-emoji \
-		pipewire pipewire-alsa pipewire-pulse wireplumber \
-		sdl3 sdl3_image sdl3_ttf ffmpeg libass libnfs libjpeg-turbo'
-
-# deploy labwc, autologin, journald, and ucm2 configs to the odroid
-deploy-config target=host:
-	./scripts/deploy-config.sh "{{target}}"
-
 # cross-compile linux 7.3.4 with libreelec amlogic patches (amvdec + hdr10 + hbr audio)
 build-kernel:
 	./scripts/build-kernel.sh
-
-# install cross-compiled amlogic kernel alongside stock linux-aarch64 on odroid
-deploy-kernel target=host:
-	./scripts/deploy-kernel.sh "{{target}}"
 
 # cross-compile chewitt/ffmpeg (armsoc-9.0.2 with v4l2-request) for odroid
 build-ffmpeg:
@@ -158,6 +143,10 @@ build-ffmpeg:
 build-mpv:
 	./scripts/build-mpv.sh
 
-# install /opt/ffmpeg-amlogic (ffmpeg + mpv + libmpv) and axg-sound-card.conf on odroid
-deploy-ffmpeg target=host:
-	./scripts/deploy-ffmpeg.sh "{{target}}"
+# package aarch64 pacman archives (all, linux-amlogic, ffmpeg-amlogic, or slate-odroid)
+pkg target="all":
+	./scripts/pkg-odroid.sh "{{target}}"
+
+# package and install odroid system packages via pacman -U (all, linux-amlogic, ffmpeg-amlogic, or slate-odroid)
+deploy target="all" device=host:
+	./scripts/deploy-odroid.sh "{{target}}" "{{device}}"

@@ -10,7 +10,7 @@ ssh -t "$target" 'su -c "
 		linux-firmware-amd linux-firmware-amdgpu linux-firmware-atheros \
 		linux-firmware-broadcom linux-firmware-cirrus linux-firmware-intel \
 		linux-firmware-mediatek linux-firmware-nvidia linux-firmware-radeon \
-		linux-firmware-realtek linux-firmware-ti 2>/dev/null || true;
+		linux-firmware-realtek linux-firmware-ti dhcpcd netctl 2>/dev/null || true;
 	pacman -S --needed --noconfirm base-devel git &&
 	usermod -aG wheel alarm &&
 	echo \"%wheel ALL=(ALL:ALL) ALL\" > /etc/sudoers.d/wheel &&

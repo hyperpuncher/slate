@@ -1,0 +1,9 @@
+post_install() {
+	rm -f /etc/ld.so.conf.d/ffmpeg-amlogic.conf
+	ldconfig
+	systemctl daemon-reload 2>/dev/null || true
+}
+
+post_upgrade() {
+	post_install
+}
