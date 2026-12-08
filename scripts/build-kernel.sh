@@ -33,8 +33,13 @@ if [ ! -f "$tarball" ]; then
 	mv "$tarball.part" "$tarball"
 fi
 
-# 3. Extract and apply LibreELEC Amlogic patches
-if [ ! -f "$src/.patched" ]; then
+# 3. Extract and apply LibreELEC + local patches whenever patch set changes
+shopt -s nullglob
+local_patches=(config/patches/linux-*.patch)
+shopt -u nullglob
+patch_hash="$(sha256sum "$le_src"/projects/Amlogic/patches/linux/amlogic-*.patch "${local_patches[@]}" | sha256sum | awk '{print $1}')"
+
+if [ ! -f "$src/.patched-hash" ] || [ "$(cat "$src/.patched-hash")" != "$patch_hash" ]; then
 	rm -rf "$src"
 	echo "extracting linux-$kver ..."
 	tar -xf "$tarball" -C "$work"
@@ -42,30 +47,49 @@ if [ ! -f "$src/.patched" ]; then
 	for p in "$le_src"/projects/Amlogic/patches/linux/amlogic-*.patch; do
 		patch -d "$src" -p1 -s --batch <"$p"
 	done
-	for p in config/patches/linux-*.patch; do
-		[ -f "$p" ] && patch -d "$src" -p1 -s --batch <"$p"
+	for p in "${local_patches[@]}"; do
+		echo "applying $p ..."
+		patch -d "$src" -p1 -s --batch <"$p"
 	done
-	touch "$src/.patched"
+	printf '%s\n' "$patch_hash" >"$src/.patched-hash"
 fi
 
-# 4. Configure from LibreELEC's Amlogic aarch64 config (keep existing .config for fast incremental builds)
-if [ ! -f "$src/.config" ]; then
-	cp "$le_src/projects/Amlogic/linux/linux.aarch64.conf" "$src/.config"
-	scripts_config="$src/scripts/config"
-	"$scripts_config" --file "$src/.config" \
-		--set-str LOCALVERSION "-amlogic" \
-		--set-str INITRAMFS_SOURCE "" \
-		--enable IKCONFIG_PROC \
-		--enable MEDIA_CEC_RC \
-		--enable AUTOFS_FS \
-		--enable ZRAM \
-		--enable SECURITY \
-		--enable SECURITY_LANDLOCK \
-		--disable MODULE_COMPRESS_GZIP \
-		--disable MODULE_COMPRESS_XZ \
-		--enable MODULE_COMPRESS_ZSTD
+# 4. Configure from LibreELEC's Amlogic aarch64 config (re-apply when config flags change)
+config_flags=(
+	--set-str LOCALVERSION "-amlogic"
+	--set-str INITRAMFS_SOURCE ""
+	--enable IKCONFIG_PROC
+	--enable MEDIA_CEC_RC
+	--enable SECURITY
+	--enable SECURITY_LANDLOCK
+	--disable ZRAM
+	--enable AUTOFS_FS
+	--disable WLAN
+	--disable CFG80211
+	--disable BT
+	--disable BTRFS_FS
+	--disable XFS_FS
+	--disable JFS_FS
+	--disable F2FS_FS
+	--disable NTFS3_FS
+	--disable HFSPLUS_FS
+	--disable HFS_FS
+	--disable MODULE_COMPRESS_GZIP
+	--disable MODULE_COMPRESS_XZ
+	--enable MODULE_COMPRESS_ZSTD
+)
+config_hash="$(
+	{
+		sha256sum "$le_src/projects/Amlogic/linux/linux.aarch64.conf"
+		printf '%s\n' "${config_flags[@]}"
+	} | sha256sum | awk '{print $1}'
+)"
 
+if [ ! -f "$src/.config" ] || [ ! -f "$src/.config-hash" ] || [ "$(cat "$src/.config-hash")" != "$config_hash" ]; then
+	cp "$le_src/projects/Amlogic/linux/linux.aarch64.conf" "$src/.config"
+	"$src/scripts/config" --file "$src/.config" "${config_flags[@]}"
 	make -C "$src" ARCH=arm64 LLVM=1 olddefconfig
+	printf '%s\n' "$config_hash" >"$src/.config-hash"
 fi
 
 # 5. Cross-compile kernel Image, ODROID-N2 DTB, and modules

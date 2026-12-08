@@ -1,0 +1,159 @@
+--- a/drivers/gpu/drm/meson/meson_rdma.c
++++ b/drivers/gpu/drm/meson/meson_rdma.c
+@@ -19,8 +19,6 @@
+  * by the VSYNC irq and does not handle the RDMA irq.
+  */
+ 
+-#define RDMA_DESC_SIZE	(sizeof(uint32_t) * 2)
+-
+ int meson_rdma_init(struct meson_drm *priv)
+ {
+ 	if (!priv->rdma.addr) {
+@@ -100,7 +98,7 @@ void meson_rdma_reset(struct meson_drm *priv)
+ static void meson_rdma_writel(struct meson_drm *priv, uint32_t val,
+ 			      uint32_t reg)
+ {
+-	if (priv->rdma.offset >= (SZ_4K / RDMA_DESC_SIZE)) {
++	if (priv->rdma.offset + 2 > (SZ_4K / sizeof(uint32_t))) {
+ 		dev_warn_once(priv->dev, "%s: overflow\n", __func__);
+ 		return;
+ 	}
+@@ -126,12 +124,15 @@ void meson_rdma_flush(struct meson_drm *priv)
+ {
+ 	meson_rdma_stop(priv);
+ 
++	if (!priv->rdma.offset)
++		return;
++
+ 	/* Start of Channel 1 register writes buffer */
+ 	writel(priv->rdma.addr_dma,
+ 	       priv->io_base + _REG(RDMA_AHB_START_ADDR_1));
+ 
+ 	/* Last byte on Channel 1 register writes buffer */
+-	writel(priv->rdma.addr_dma + (priv->rdma.offset * RDMA_DESC_SIZE) - 1,
++	writel(priv->rdma.addr_dma + (priv->rdma.offset * sizeof(uint32_t)) - 1,
+ 	       priv->io_base + _REG(RDMA_AHB_END_ADDR_1));
+ 
+ 	/* Trigger Channel 1 on VSYNC event */
+--- a/drivers/gpu/drm/meson/meson_drv.h
++++ b/drivers/gpu/drm/meson/meson_drv.h
+@@ -72,6 +72,7 @@ struct meson_drm {
+ 		bool osd1_enabled;
+ 		bool osd1_interlace;
+ 		bool osd1_commit;
++		bool osd1_pending;
+ 		bool osd1_afbcd;
+ 		uint32_t osd1_ctrl_stat;
+ 		uint32_t osd1_ctrl_stat2;
+@@ -99,6 +100,7 @@ struct meson_drm {
+ 
+ 		bool vd1_enabled;
+ 		bool vd1_commit;
++		bool vd1_pending;
+ 		bool vd1_afbc;
+ 		bool vd1_10bit;
+ 		unsigned int vd1_planes;
+--- a/drivers/gpu/drm/meson/meson_plane.c
++++ b/drivers/gpu/drm/meson/meson_plane.c
+@@ -391,6 +391,7 @@ static void meson_plane_atomic_update(struct drm_plane *plane,
+ 	}
+ 
+ 	priv->viu.osd1_enabled = true;
++	priv->viu.osd1_pending = true;
+ 
+ 	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
+ }
+@@ -400,6 +401,9 @@ static void meson_plane_atomic_disable(struct drm_plane *plane,
+ {
+ 	struct meson_plane *meson_plane = to_meson_plane(plane);
+ 	struct meson_drm *priv = meson_plane->priv;
++	unsigned long flags;
++
++	spin_lock_irqsave(&priv->drm->event_lock, flags);
+ 
+ 	if (priv->afbcd.ops) {
+ 		priv->afbcd.ops->reset(priv);
+@@ -417,6 +421,10 @@ static void meson_plane_atomic_disable(struct drm_plane *plane,
+ 
+ 	meson_plane->enabled = false;
+ 	priv->viu.osd1_enabled = false;
++	priv->viu.osd1_pending = false;
++	priv->viu.osd1_commit = false;
++
++	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
+ }
+ 
+ static const struct drm_plane_helper_funcs meson_plane_helper_funcs = {
+--- a/drivers/gpu/drm/meson/meson_overlay.c
++++ b/drivers/gpu/drm/meson/meson_overlay.c
+@@ -731,6 +731,7 @@ static void meson_overlay_atomic_update(struct drm_plane *plane,
+ 	}
+ 
+ 	priv->viu.vd1_enabled = true;
++	priv->viu.vd1_pending = true;
+ 
+ 	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
+ 
+@@ -742,10 +743,15 @@ static void meson_overlay_atomic_disable(struct drm_plane *plane,
+ {
+ 	struct meson_overlay *meson_overlay = to_meson_overlay(plane);
+ 	struct meson_drm *priv = meson_overlay->priv;
++	unsigned long flags;
+ 
+ 	DRM_DEBUG_DRIVER("\n");
+ 
++	spin_lock_irqsave(&priv->drm->event_lock, flags);
+ 	priv->viu.vd1_enabled = false;
++	priv->viu.vd1_pending = false;
++	priv->viu.vd1_commit = false;
++	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
+ 
+ 	/* Disable VD1 */
+ 	if (meson_vpu_is_compatible(priv, VPU_COMPATIBLE_S4)) {
+--- a/drivers/gpu/drm/meson/meson_crtc.c
++++ b/drivers/gpu/drm/meson/meson_crtc.c
+@@ -163,9 +163,11 @@ static void meson_g12a_crtc_atomic_disable(struct drm_crtc *crtc,
+ 
+ 	priv->viu.osd1_enabled = false;
+ 	priv->viu.osd1_commit = false;
++	priv->viu.osd1_pending = false;
+ 
+ 	priv->viu.vd1_enabled = false;
+ 	priv->viu.vd1_commit = false;
++	priv->viu.vd1_pending = false;
+ 
+ 	if (crtc->state->event && !crtc->state->active) {
+ 		spin_lock_irq(&crtc->dev->event_lock);
+@@ -188,9 +190,11 @@ static void meson_crtc_atomic_disable(struct drm_crtc *crtc,
+ 
+ 	priv->viu.osd1_enabled = false;
+ 	priv->viu.osd1_commit = false;
++	priv->viu.osd1_pending = false;
+ 
+ 	priv->viu.vd1_enabled = false;
+ 	priv->viu.vd1_commit = false;
++	priv->viu.vd1_pending = false;
+ 
+ 	/* Disable VPP Postblend */
+ 	writel_bits_relaxed(VPP_OSD1_POSTBLEND | VPP_VD1_POSTBLEND |
+@@ -227,9 +231,18 @@ static void meson_crtc_atomic_flush(struct drm_crtc *crtc,
+ {
+ 	struct meson_crtc *meson_crtc = to_meson_crtc(crtc);
+ 	struct meson_drm *priv = meson_crtc->priv;
++	unsigned long flags;
+ 
+-	priv->viu.osd1_commit = true;
+-	priv->viu.vd1_commit = true;
++	spin_lock_irqsave(&priv->drm->event_lock, flags);
++	if (priv->viu.osd1_pending) {
++		priv->viu.osd1_commit = true;
++		priv->viu.osd1_pending = false;
++	}
++	if (priv->viu.vd1_pending) {
++		priv->viu.vd1_commit = true;
++		priv->viu.vd1_pending = false;
++	}
++	spin_unlock_irqrestore(&priv->drm->event_lock, flags);
+ 
+ 	meson_encoder_hdmi_update_hdr(priv, state);
+ }
