@@ -2,6 +2,7 @@ package slate
 
 import clay "../vendor/clay"
 import "core:c"
+import "core:dynlib"
 import "core:fmt"
 import "core:math"
 import "core:os"
@@ -117,6 +118,115 @@ destroy_textures :: proc(textures: ^$T) {
 }
 
 @(private = "file")
+CAIRO_FORMAT_ARGB32 :: c.int(0)
+
+@(private = "file")
+Rsvg_Rectangle :: struct {
+	x, y, width, height: f64,
+}
+
+@(private = "file")
+Rsvg_API :: struct {
+	__handle:                            dynlib.Library,
+	rsvg_handle_new_from_file:           proc "c" (filename: cstring, err: ^rawptr) -> rawptr,
+	rsvg_handle_render_document:         proc "c" (
+		handle: rawptr,
+		cr: rawptr,
+		viewport: ^Rsvg_Rectangle,
+		err: ^rawptr,
+	) -> c.int,
+	g_object_unref:                      proc "c" (obj: rawptr),
+	cairo_image_surface_create_for_data: proc "c" (
+		data: rawptr,
+		format: c.int,
+		width, height, stride: c.int,
+	) -> rawptr,
+	cairo_create:                        proc "c" (target: rawptr) -> rawptr,
+	cairo_destroy:                       proc "c" (cr: rawptr),
+	cairo_surface_destroy:               proc "c" (surface: rawptr),
+}
+
+@(private = "file")
+rsvg_api: Rsvg_API
+@(private = "file")
+rsvg_tried: bool
+
+@(private = "file")
+rsvg_ready :: proc() -> bool {
+	if !rsvg_tried {
+		rsvg_tried = true
+		count, _ := dynlib.initialize_symbols(&rsvg_api, "librsvg-2.so.2")
+		if count < 7 {
+			if rsvg_api.__handle != nil {
+				dynlib.unload_library(rsvg_api.__handle)
+			}
+			rsvg_api = {}
+		}
+	}
+	return rsvg_api.__handle != nil
+}
+
+@(private = "file")
+unpremultiply_argb32 :: proc(pixels: []u32) {
+	for &p in pixels {
+		a := p >> 24
+		if a == 0 || a == 255 {
+			continue
+		}
+		r := min((((p >> 16) & 0xff) * 255 + a / 2) / a, 255)
+		g := min((((p >> 8) & 0xff) * 255 + a / 2) / a, 255)
+		b := min(((p & 0xff) * 255 + a / 2) / a, 255)
+		p = (a << 24) | (r << 16) | (g << 8) | b
+	}
+}
+
+@(private = "file")
+load_svg_rsvg :: proc(renderer: ^sdl.Renderer, cpath: cstring, px_size: c.int) -> ^sdl.Texture {
+	if px_size <= 0 || !rsvg_ready() {
+		return nil
+	}
+	handle := rsvg_api.rsvg_handle_new_from_file(cpath, nil)
+	if handle == nil {
+		return nil
+	}
+	defer rsvg_api.g_object_unref(handle)
+
+	stride := px_size * 4
+	pixels := make([]u32, int(px_size) * int(px_size), context.temp_allocator)
+
+	surf := rsvg_api.cairo_image_surface_create_for_data(
+		raw_data(pixels),
+		CAIRO_FORMAT_ARGB32,
+		px_size,
+		px_size,
+		stride,
+	)
+	if surf == nil {
+		return nil
+	}
+	defer rsvg_api.cairo_surface_destroy(surf)
+
+	cr := rsvg_api.cairo_create(surf)
+	if cr == nil {
+		return nil
+	}
+	defer rsvg_api.cairo_destroy(cr)
+
+	vp := Rsvg_Rectangle{0, 0, f64(px_size), f64(px_size)}
+	if rsvg_api.rsvg_handle_render_document(handle, cr, &vp, nil) == 0 {
+		return nil
+	}
+
+	unpremultiply_argb32(pixels)
+	sdl_surf := sdl.CreateSurfaceFrom(px_size, px_size, .ARGB8888, raw_data(pixels), stride)
+	if sdl_surf == nil {
+		return nil
+	}
+	defer sdl.DestroySurface(sdl_surf)
+	return upload_surface(renderer, sdl_surf)
+}
+
+@(private = "file")
 load_svg_io :: proc(
 	renderer: ^sdl.Renderer,
 	stream: ^sdl.IOStream,
@@ -155,8 +265,14 @@ load_system_icons :: proc(
 }
 
 load_icon_file :: proc(renderer: ^sdl.Renderer, path: string, svg_size: c.int) -> ^sdl.Texture {
+	if !os.exists(path) {
+		return nil
+	}
 	cpath := strings.clone_to_cstring(path, context.temp_allocator)
 	if strings.has_suffix(path, ".svg") {
+		if tex := load_svg_rsvg(renderer, cpath, svg_size); tex != nil {
+			return tex
+		}
 		return load_svg_io(renderer, sdl.IOFromFile(cpath, "rb"), svg_size)
 	}
 	surface := img.Load(cpath)
