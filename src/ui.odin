@@ -16,7 +16,7 @@ COLOR_MODAL_SCRIM :: clay.Color{0, 0, 0, 210}
 COLOR_MODAL_BG :: clay.Color{18, 18, 18, 255}
 
 APP_ICON_SIZE :: f32(128)
-APP_ICON_FOCUSED_SIZE :: f32(188)
+APP_ICON_FOCUSED_SIZE :: f32(160)
 APP_SCALE_ANIM_MS :: u64(140)
 
 // Static tint targets for Clay image userData (must outlive layout pass)
@@ -538,55 +538,43 @@ build_layout :: proc(
 
 @(private = "file")
 build_confirm_button :: proc(id: clay.ElementId, label: string, focused: bool, s: f32) {
-	bw := focused ? u16px(2, s) : u16px(1, s)
 	if clay.UI(id)(
 	{
 		layout = {
 			sizing = {width = clay.SizingFixed(px(160, s)), height = clay.SizingFixed(px(54, s))},
 			childAlignment = {x = .Center, y = .Center},
 		},
-		backgroundColor = focused ? COLOR_SURFACE_FOCUS : COLOR_SURFACE,
+		backgroundColor = focused ? COLOR_TEXT : COLOR_SURFACE,
 		cornerRadius = clay.CornerRadiusAll(px(12, s)),
-		border = {
-			color = focused ? COLOR_BORDER_FOCUS : COLOR_BORDER,
-			width = clay.BorderOutside(bw),
-		},
+		border = focused ? {} : {color = COLOR_BORDER, width = clay.BorderOutside(u16px(1, s))},
 	},
 	) {
 		clay.TextDynamic(
 			label,
-			{fontSize = u16px(22, s), textColor = focused ? COLOR_TEXT : COLOR_TEXT_MUTED},
+			{fontSize = u16px(22, s), textColor = focused ? COLOR_BG : COLOR_TEXT_MUTED},
 		)
 	}
 }
 
 @(private)
 build_confirm_modal :: proc(st: ^UI_State, s: f32) {
-	is_poweroff := st.modal == .Confirm_Power_Off
-	title := is_poweroff ? "power off?" : "reboot?"
-	confirm_lbl := is_poweroff ? "power off" : "reboot"
+	confirm_lbl := st.modal == .Confirm_Power_Off ? "power off" : "reboot"
 
 	if clay.UI(clay.ID("confirm-card"))(
 	{
 		layout = {
-			sizing = {width = clay.SizingFixed(px(440, s)), height = clay.SizingFit()},
-			layoutDirection = .TopToBottom,
-			padding = clay.PaddingAll(u16px(36, s)),
-			childGap = u16px(28, s),
-			childAlignment = {x = .Center},
+			sizing = {width = clay.SizingFit(), height = clay.SizingFit()},
+			layoutDirection = .LeftToRight,
+			padding = clay.PaddingAll(u16px(16, s)),
+			childGap = u16px(14, s),
+			childAlignment = {x = .Center, y = .Center},
 		},
 		backgroundColor = COLOR_MODAL_BG,
 		cornerRadius = clay.CornerRadiusAll(px(22, s)),
 		border = {color = COLOR_BORDER, width = clay.BorderOutside(1)},
 	},
 	) {
-		clay.TextDynamic(title, {fontSize = u16px(32, s), textColor = COLOR_TEXT})
-
-		if clay.UI(clay.ID("confirm-row"))(
-		{layout = {layoutDirection = .LeftToRight, childGap = u16px(16, s)}},
-		) {
-			build_confirm_button(clay.ID("confirm-cancel"), "cancel", !st.confirm_yes, s)
-			build_confirm_button(clay.ID("confirm-ok"), confirm_lbl, st.confirm_yes, s)
-		}
+		build_confirm_button(clay.ID("confirm-cancel"), "cancel", !st.confirm_yes, s)
+		build_confirm_button(clay.ID("confirm-ok"), confirm_lbl, st.confirm_yes, s)
 	}
 }
