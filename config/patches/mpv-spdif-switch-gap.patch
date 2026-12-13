@@ -1,0 +1,24 @@
+--- a/player/audio.c
++++ b/player/audio.c
+@@ -409,10 +409,19 @@ static int reinit_audio_chain_src_inner(struct MPContext *mpctx,
+         return 0;
+     }
+ 
+-    uninit_audio_out(mpctx);
+-
+     int out_rate = mp_aframe_get_rate(out_fmt);
+     int out_format = mp_aframe_get_format(out_fmt);
++    bool passthrough_switch = mpctx->ao &&
++        (!af_fmt_is_pcm(out_format) ||
++         (mpctx->ao_filter_fmt &&
++          !af_fmt_is_pcm(mp_aframe_get_format(mpctx->ao_filter_fmt))));
++
++    uninit_audio_out(mpctx);
++    // Give HDMI/AVR sinks enough frames with audio clock stopped to drop the
++    // previous codec lock before reopening in another passthrough format.
++    if (passthrough_switch)
++        mp_sleep_ns(MP_TIME_MS_TO_NS(250));
++
+     struct mp_chmap out_channels = {0};
+     mp_aframe_get_chmap(out_fmt, &out_channels);
+ 

@@ -26,6 +26,7 @@ fi
 patches=(
 	config/patches/mpv-v4l2request.patch
 	config/patches/mpv-dts-hd-resume.patch
+	config/patches/mpv-spdif-switch-gap.patch
 	config/patches/mpv-gpu-osd.patch
 )
 patch_hash="$(sha256sum "${patches[@]}" | sha256sum | awk '{print $1}')"
