@@ -1,5 +1,6 @@
 package slate
 
+import "core:encoding/endian"
 import "core:testing"
 
 @(test)
@@ -79,4 +80,24 @@ cec_message_and_state_classification :: proc(t: ^testing.T) {
 		cec_classify_state_change({phys_addr = 0x2100, log_addr_mask = 0x0010}),
 		CEC_State_Action.PA_Ready,
 	)
+}
+
+@(test)
+wl_wire_bind_and_global_parse :: proc(t: ^testing.T) {
+	buf: [128]u8
+	n := wl_encode_bind(buf[:], 2, 48, "zwlr_output_power_manager_v1", 1, 4)
+	// 8 header + 4 name + 4 len + 32 padded("zwlr_output_power_manager_v1\0" = 29 -> 32) + 4 ver + 4 new_id = 56
+	testing.expect_value(t, n, 56)
+	obj, _ := endian.get_u32(buf[0:4], .Little)
+	w1, _ := endian.get_u32(buf[4:8], .Little)
+	testing.expect_value(t, obj, u32(2))
+	testing.expect_value(t, w1 >> 16, u32(56))
+	testing.expect_value(t, w1 & 0xffff, u32(0))
+
+	// Payload of wl_registry.global has the same (name, iface, version) prefix as bind
+	name, iface, ver, ok := wl_parse_registry_global(buf[8:n - 4])
+	testing.expect(t, ok)
+	testing.expect_value(t, name, u32(48))
+	testing.expect_value(t, iface, "zwlr_output_power_manager_v1")
+	testing.expect_value(t, ver, u32(1))
 }
