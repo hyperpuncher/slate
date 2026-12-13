@@ -2,6 +2,7 @@
 <labwc_config>
 	<core>
 		<decoration>server</decoration>
+		<autoEnableOutputs>no</autoEnableOutputs>
 	</core>
 
 	<theme>
