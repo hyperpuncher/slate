@@ -45,7 +45,15 @@
  
 --- a/video/out/hwdec/hwdec_drmprime_overlay.c	2026-11-05 02:33:41.000000000 +0300
 +++ b/video/out/hwdec/hwdec_drmprime_overlay.c	2026-11-23 16:20:37.318694576 +0300
-@@ -46,6 +46,7 @@
+@@ -22,6 +22,7 @@
+ #include <math.h>
+ #include <stdbool.h>
+ 
++#include <libavutil/dict.h>
+ #include <libavutil/hwcontext.h>
+ #include <libavutil/hwcontext_drm.h>
+ 
+@@ -46,6 +47,7 @@
  struct priv {
      struct mp_log *log;
      struct mp_hwdec_ctx hwctx;
@@ -75,20 +83,25 @@
      hwdec_devices_remove(hw->devs, &p->hwctx);
      av_buffer_unref(&p->hwctx.av_device_ref);
  
-@@ -317,6 +326,18 @@
+@@ -317,6 +327,23 @@
  
      hwdec_devices_add(hw->devs, &p->hwctx);
  
 +    enum AVHWDeviceType v4l2_type = av_hwdevice_find_type_by_name("v4l2request");
-+    if (v4l2_type != AV_HWDEVICE_TYPE_NONE &&
-+        av_hwdevice_ctx_create(&p->hwctx_v4l2.av_device_ref,
-+                               v4l2_type, NULL, NULL, 0) == 0) {
-+        p->hwctx_v4l2 = (struct mp_hwdec_ctx) {
-+            .driver_name = hw->driver->name,
-+            .hw_imgfmt = IMGFMT_DRMPRIME,
-+            .av_device_ref = p->hwctx_v4l2.av_device_ref,
-+        };
-+        hwdec_devices_add(hw->devs, &p->hwctx_v4l2);
++    if (v4l2_type != AV_HWDEVICE_TYPE_NONE) {
++        AVDictionary *v4l2_opts = NULL;
++        av_dict_set(&v4l2_opts, "am21c", "1", 0);
++        int ret = av_hwdevice_ctx_create(&p->hwctx_v4l2.av_device_ref,
++                                         v4l2_type, NULL, v4l2_opts, 0);
++        av_dict_free(&v4l2_opts);
++        if (ret == 0) {
++            p->hwctx_v4l2 = (struct mp_hwdec_ctx) {
++                .driver_name = hw->driver->name,
++                .hw_imgfmt = IMGFMT_DRMPRIME,
++                .av_device_ref = p->hwctx_v4l2.av_device_ref,
++            };
++            hwdec_devices_add(hw->devs, &p->hwctx_v4l2);
++        }
 +    }
 +
      return 0;

@@ -22,9 +22,23 @@ if [ ! -f "$tarball" ]; then
 	mv "$tarball.part" "$tarball"
 fi
 
-if [ ! -d "$src" ]; then
+shopt -s nullglob
+patches=(config/patches/ffmpeg-*.patch)
+shopt -u nullglob
+patch_hash=""
+if [ ${#patches[@]} -gt 0 ]; then
+	patch_hash="$(sha256sum "${patches[@]}" | sha256sum | awk '{print $1}')"
+fi
+
+if [ ! -d "$src" ] || [ ! -f "$src/.patched-hash" ] || [ "$(cat "$src/.patched-hash")" != "$patch_hash" ]; then
+	rm -rf "$src"
 	echo "extracting ffmpeg ..."
 	tar -xzf "$tarball" -C "$work"
+	for p in "${patches[@]}"; do
+		echo "applying $p ..."
+		patch -d "$src" -p1 -s --batch <"$p"
+	done
+	printf '%s\n' "$patch_hash" >"$src/.patched-hash"
 fi
 
 # Wrapper script so FFmpeg's configure calls pkg-config against the arm64 sysroot

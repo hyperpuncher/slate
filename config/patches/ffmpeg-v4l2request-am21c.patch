@@ -1,0 +1,65 @@
+--- a/libavutil/hwcontext_v4l2request.c
++++ b/libavutil/hwcontext_v4l2request.c
+@@ -20,6 +20,7 @@
+ #include <fcntl.h>
+ #include <linux/dma-buf.h>
+ #include <linux/media.h>
++#include <string.h>
+ #include <sys/ioctl.h>
+ #include <sys/mman.h>
+ #include <unistd.h>
+@@ -29,6 +30,7 @@
+ #include <libudev.h>
+ 
+ #include "avassert.h"
++#include "dict.h"
+ #include "hwcontext_drm.h"
+ #include "hwcontext_internal.h"
+ #include "hwcontext_v4l2request_internal.h"
+@@ -78,6 +80,7 @@
+ typedef struct V4L2RequestDeviceContext {
+     V4L2RequestVideoDecoder *decoders;
+     int nb_decoders;
++    int prefer_am21c;
+ } V4L2RequestDeviceContext;
+ 
+ typedef struct V4L2RequestFramesContext {
+@@ -342,9 +345,11 @@
+                                      AVDictionary *opts, int flags)
+ {
+     V4L2RequestDeviceContext *hwctx = hwdev->hwctx;
++    const AVDictionaryEntry *e = av_dict_get(opts, "am21c", NULL, 0);
+ 
+     hwctx->decoders = NULL;
+     hwctx->nb_decoders = 0;
++    hwctx->prefer_am21c = e && e->value && strcmp(e->value, "0") != 0;
+ 
+     // TODO: enumerate V4L2 Request API capable video decoders
+     //       and fill hwctx->decoders and hwctx->nb_decoders,
+@@ -391,6 +396,7 @@
+ {
+     AVV4L2RequestFramesContext *fctx = hwfc->hwctx;
+     AVV4L2RequestFramesContextInternal *fctxi = fctx->internal;
++    V4L2RequestDeviceContext *dctx = hwfc->device_ctx->hwctx;
+     enum v4l2_buf_type type = fctxi->capture.format.type;
+     uint32_t pixelformat, fallback = 0;
+     struct v4l2_format format = {
+@@ -400,7 +406,18 @@
+         .index = 0,
+         .type = type,
+     };
+ 
++    // Prefer Amlogic compressed AFBC capture when the caller renders via DRM overlay,
++    // avoiding 8-bit NV12M double-write and cutting 4K60 DDR bandwidth roughly in half.
++    if (dctx && dctx->prefer_am21c) {
++        struct v4l2_fmtdesc d = { .index = 0, .type = type };
++        while (ioctl(fctxi->video_fd, VIDIOC_ENUM_FMT, &d) >= 0) {
++            if (d.pixelformat == V4L2_PIX_FMT_MESON_AM21C)
++                return v4l2request_set_format(hwfc, type, d.pixelformat, 0);
++            d.index++;
++        }
++    }
++
+     // Get the driver preferred (or default) format
+     if (ioctl(fctxi->video_fd, VIDIOC_G_FMT, &format) < 0)
+         return AVERROR(errno);
