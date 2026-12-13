@@ -8,7 +8,7 @@
 -			/* 5.94Gbps, 3.7125Gbps */
 +		if (pixel_clock >= 590000) {
 +			/* 5.94Gbps (50/59.94/60Hz 4K RGB/4:4:4) */
-+			regmap_write(priv->hhi, HHI_HDMI_PHY_CNTL0, 0x37eb76d4);
++			regmap_write(priv->hhi, HHI_HDMI_PHY_CNTL0, 0xf7eb84fa);
 +			regmap_write(priv->hhi, HHI_HDMI_PHY_CNTL3, 0x2ab0ff3b);
 +			regmap_write(priv->hhi, HHI_HDMI_PHY_CNTL5, 0x0000080b);
 +		} else if (pixel_clock >= 445000) {
