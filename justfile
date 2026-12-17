@@ -1,6 +1,5 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set script-interpreter := ["bash", "-euo", "pipefail"]
-set lazy
 
 host := "odroid"
 sysroot := env("SYSROOT", env("ARM64_SYSROOT", cache_directory() / "arm64-sysroot"))
