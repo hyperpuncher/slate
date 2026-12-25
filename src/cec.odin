@@ -741,24 +741,41 @@ any_app_running :: proc() -> bool {
 }
 
 @(private = "file")
-cec_enter_standby :: proc(fd: posix.FD, own_la: u8, disp: ^Display_State, send_cec: bool) {
-	killed_any := false
+pkill_apps :: proc(sig: string) -> bool {
+	killed := false
 	for app in APPS {
-		if run_quiet({"pkill", "-TERM", "-x", app.cmd}) {
-			killed_any = true
+		if run_quiet({"pkill", sig, "-x", app.cmd}) {
+			killed = true
 		}
 	}
-	// Let KMS apps (leantube/xenon) release DRM master on VT7 before switching to VT1.
-	if killed_any {
-		deadline := time.tick_add(time.tick_now(), CEC_STANDBY_APP_WAIT)
-		for time.tick_diff(time.tick_now(), deadline) > 0 {
-			if !any_app_running() {
-				break
-			}
-			time.sleep(50 * time.Millisecond)
+	return killed
+}
+
+@(private = "file")
+wait_apps_exit :: proc(limit: time.Duration) -> bool {
+	deadline := time.tick_add(time.tick_now(), limit)
+	for time.tick_diff(time.tick_now(), deadline) > 0 {
+		if !any_app_running() {
+			return true
 		}
+		time.sleep(50 * time.Millisecond)
+	}
+	return !any_app_running()
+}
+
+@(private = "file")
+cec_enter_standby :: proc(fd: posix.FD, own_la: u8, disp: ^Display_State, send_cec: bool) {
+	killed_any := pkill_apps("-TERM")
+	// Let KMS apps (leantube/xenon) release DRM master on VT7 before switching to VT1.
+	if killed_any && !wait_apps_exit(CEC_STANDBY_APP_WAIT) {
+		_ = pkill_apps("-KILL")
+		_ = wait_apps_exit(500 * time.Millisecond)
 	}
 	_ = run_quiet({"sudo", "-n", "/usr/bin/chvt", "1"})
+	if killed_any {
+		// Give logind + labwc time to reclaim DRM master on VT1 before toggling output power.
+		time.sleep(300 * time.Millisecond)
+	}
 	if send_cec {
 		_ = cec_tx(fd, own_la, CEC_LOG_ADDR_TV, CEC_MSG_STANDBY)
 	}
