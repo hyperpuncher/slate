@@ -93,8 +93,9 @@ if [ ! -f "$src/.config" ] || [ ! -f "$src/.config-hash" ] || [ "$(cat "$src/.co
 fi
 
 # 5. Cross-compile kernel Image, ODROID-N2 DTB, and modules
-echo "building linux-$kver-amlogic on $(nproc) cores ..."
-make -C "$src" -j"$(nproc)" ARCH=arm64 LLVM=1 \
+jobs="$(nproc --ignore=2)"
+echo "building linux-$kver-amlogic on $jobs cores (low priority) ..."
+nice -n 19 ionice -c3 make -C "$src" -j"$jobs" ARCH=arm64 LLVM=1 \
 	Image \
 	amlogic/meson-g12b-odroid-n2.dtb \
 	modules

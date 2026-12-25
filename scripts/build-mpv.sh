@@ -128,7 +128,8 @@ meson setup "$build_dir" "$src" \
 	-Dzimg=enabled \
 	-Dlcms2=enabled
 
-ninja -C "$build_dir"
+jobs="$(nproc --ignore=2)"
+nice -n 19 ionice -c3 ninja -C "$build_dir" -j"$jobs"
 DESTDIR="$ff_stage" ninja -C "$build_dir" install
 
 echo "staged mpv + libmpv -> $ff_prefix"

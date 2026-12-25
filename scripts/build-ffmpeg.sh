@@ -112,7 +112,8 @@ fi
 rm -rf "$stage"
 mkdir -p "$stage"
 pushd "$build_dir" >/dev/null
-make -j"$(nproc)"
+jobs="$(nproc --ignore=2)"
+nice -n 19 ionice -c3 make -j"$jobs"
 make DESTDIR="$stage_abs" install
 popd >/dev/null
 
